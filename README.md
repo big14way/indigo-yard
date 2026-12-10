@@ -2,7 +2,9 @@
 
 Indigo Yard is a browser game where you fold, tie and dip cloth in an indigo vat the way Yoruba adire dyers do, then unfold it to see the pattern your folds made and match what each customer ordered.
 
-It is being built for OpenGame Game Jam #1 (entries close 18 December 2026).
+Play it: https://opengame.io/g/zp3bsm4jes
+
+It is an entry in OpenGame Game Jam #1, in the Puzzle & casual track.
 
 ## How it plays
 
