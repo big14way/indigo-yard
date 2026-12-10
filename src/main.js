@@ -322,9 +322,10 @@ function nearSegment(p, a, b) {
   return Math.hypot(p[0] - a[0] - bx * k, p[1] - a[1] - by * k)
 }
 
-function tieAt(p) {
+function tieAt(p, only = null) {
   for (let i = yard.ties.length - 1; i >= 0; i--) {
     const t = yard.ties[i]
+    if (only && t.type !== only) continue
     if (t.type === 'knot') {
       if (Math.hypot(p[0] - t.q[0], p[1] - t.q[1]) < t.r) return i
     } else if (t.type === 'paste') {
@@ -369,7 +370,9 @@ canvas.addEventListener('pointerdown', (ev) => {
   // a click on a resist takes it off. With the cord or the needle that waits
   // for the hand to lift, so a line can start where another one ends; the
   // brush paints over paste instead
-  const old = tieAt(p)
+  // and a knot can be tied over a cord, a stitch or paste
+  const knots = yard.tool === 'knot' || yard.tool === 'bigknot'
+  const old = tieAt(p, knots ? 'knot' : null)
   const lines = yard.tool === 'cord' || yard.tool === 'stitch'
   if (old >= 0 && !lines && !(yard.tool === 'paste' && yard.ties[old].type === 'paste')) return untie(yard.ties[old])
   const under = old >= 0 ? yard.ties[old] : null
@@ -440,7 +443,7 @@ function hover(p) {
     return
   }
   canvas.style.cursor = 'pointer'
-  const old = tieAt(p)
+  const old = tieAt(p, yard.tool === 'knot' || yard.tool === 'bigknot' ? 'knot' : null)
   const mine = old >= 0 ? yard.ties[old] : null
   ghost.visible = !mine || mine.type === 'knot'
   if (!ghost.visible) return
@@ -1222,5 +1225,5 @@ if (import.meta.env.DEV) {
     const w = world([u, v], stackHeight()).project(camera)
     return [Math.round(r.left + ((w.x + 1) / 2) * r.width), Math.round(r.top + ((1 - w.y) / 2) * r.height)]
   }
-  Object.assign(window, { yard, dyeCanvas, screenOf })
+  Object.assign(window, { yard, dyeCanvas, screenOf, setOrder, setMode })
 }
