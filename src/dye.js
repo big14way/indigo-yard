@@ -87,15 +87,21 @@ const WHITE = [236, 229, 210]
 const MID = [70, 114, 178]
 const DEEP = [22, 35, 92]
 
-// Paint the levels onto a canvas as dyed cotton.
-export function paintCloth(ctx, levels, size) {
+// Cloth comes out of an indigo vat yellow-green and turns blue as the air reaches it.
+const FRESH_MID = [156, 176, 92]
+const FRESH_DEEP = [78, 116, 72]
+
+// Paint the levels onto a canvas as dyed cotton. fresh: just out of the vat.
+export function paintCloth(ctx, levels, size, fresh = false) {
+  const mid = fresh ? FRESH_MID : MID
+  const deep = fresh ? FRESH_DEEP : DEEP
   const img = ctx.createImageData(size, size)
   const px = img.data
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
       const t = levels[j * size + i]
-      const lo = t < 0.5 ? WHITE : MID
-      const hi = t < 0.5 ? MID : DEEP
+      const lo = t < 0.5 ? WHITE : mid
+      const hi = t < 0.5 ? mid : deep
       const k = t < 0.5 ? t * 2 : (t - 0.5) * 2
       // weave: fine threads plus slow unevenness in how the cotton took the dye
       const weave = 0.94 + 0.06 * noise(i * 0.9, j * 0.11) * noise(i * 0.11, j * 0.9) * 2

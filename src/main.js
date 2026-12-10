@@ -165,8 +165,34 @@ function layout() {
   dirty = false
 }
 
-function repaint() {
-  paintCloth(dyeCtx, dyeLevels(yard.folds, yard.dips, TEX), TEX)
+// The cloth as it will be once dry, and as it looks straight out of the vat.
+const dryCanvas = document.createElement('canvas')
+const freshCanvas = document.createElement('canvas')
+dryCanvas.width = dryCanvas.height = freshCanvas.width = freshCanvas.height = TEX
+let airing = 1 // 0 just out of the vat, 1 fully blue
+
+function repaint(fresh = false) {
+  const levels = dyeLevels(yard.folds, yard.dips, TEX)
+  paintCloth(dryCanvas.getContext('2d'), levels, TEX)
+  if (fresh) {
+    paintCloth(freshCanvas.getContext('2d'), levels, TEX, true)
+    airing = -0.25 // it stays green while it is still under
+    dyeCtx.drawImage(freshCanvas, 0, 0)
+  } else {
+    airing = 1
+    dyeCtx.drawImage(dryCanvas, 0, 0)
+  }
+  dyeTex.needsUpdate = true
+}
+
+function air(dt) {
+  if (airing >= 1) return
+  airing = Math.min(1, airing + dt / 1.9)
+  dyeCtx.globalAlpha = 1
+  dyeCtx.drawImage(freshCanvas, 0, 0)
+  dyeCtx.globalAlpha = smooth(Math.max(0, airing))
+  dyeCtx.drawImage(dryCanvas, 0, 0)
+  dyeCtx.globalAlpha = 1
   dyeTex.needsUpdate = true
 }
 
@@ -537,6 +563,42 @@ function undo() {
 
 let wet = 0
 
+// Drops that fall from the cloth on its way back from the vat.
+const DROPS = 48
+const drops = Array.from({ length: DROPS }, () => ({ life: 0, x: 0, y: 0, z: 0, v: 0 }))
+const dropGeo = new THREE.BufferGeometry()
+dropGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DROPS * 3), 3))
+const dropCloud = new THREE.Points(dropGeo, new THREE.PointsMaterial({ color: 0x24378f, size: 0.045, transparent: true, opacity: 0.9 }))
+dropCloud.frustumCulled = false
+scene.add(dropCloud)
+let dripping = false
+
+function drip(dt) {
+  const pos = dropGeo.attributes.position.array
+  let spare = dripping ? 2 : 0
+  for (let i = 0; i < DROPS; i++) {
+    const d = drops[i]
+    if (d.life <= 0 && spare > 0) {
+      spare--
+      const xs = yard.poly.map((q) => q[0])
+      const ys = yard.poly.map((q) => q[1])
+      const q = [Math.min(...xs) + Math.random() * (Math.max(...xs) - Math.min(...xs)), Math.min(...ys) + Math.random() * (Math.max(...ys) - Math.min(...ys))]
+      if (!inside(yard.poly, q)) continue
+      const w = world(q).add(clothGroup.position)
+      Object.assign(d, { life: 1, x: w.x, y: w.y, z: w.z, v: 0 })
+    }
+    if (d.life > 0) {
+      d.v += 9 * dt
+      d.y -= d.v * dt
+      if (d.y < 0) d.life = 0
+    }
+    pos[i * 3] = d.x
+    pos[i * 3 + 1] = d.life > 0 ? d.y : -5
+    pos[i * 3 + 2] = d.z
+  }
+  dropGeo.attributes.position.needsUpdate = true
+}
+
 function splash() {
   sound.splash()
   const t0 = performance.now()
@@ -568,14 +630,16 @@ async function dip() {
   await tween(300, (t) => (g.y = LIFT - (LIFT - SUNK) * t), (t) => t * t)
   splash()
   yard.dips.push(yard.ties.slice())
-  repaint()
+  repaint(true)
   showTies()
   wet = 1
   await tween(240, () => {})
+  dripping = true
   await tween(340, (t) => (g.y = SUNK + (LIFT - SUNK) * t))
   await tween(420, (t) => g.set(tx * (1 - t), LIFT, tz * (1 - t)))
   await tween(260, (t) => (g.y = LIFT * (1 - t)))
   g.set(0, 0, 0)
+  dripping = false
   yard.busy = false
   refresh()
 }
@@ -594,6 +658,10 @@ async function reveal() {
   refresh()
   const order = yard.order
   const made = dyeLevels(yard.folds, yard.dips, 64)
+  dyeCtx.drawImage(dryCanvas, 0, 0)
+  dyeTex.needsUpdate = true
+  airing = 1
+  lean(1)
   await tween(260, (t) => tieGroup.scale.setScalar(1 - t))
   yard.ties = []
   showTies()
@@ -617,7 +685,7 @@ async function reveal() {
   if (!order) {
     box.innerHTML = '<span class="pct">On the line</span><small>Your own cloth, drying with the rest.</small>'
     $('save').style.display = 'block'
-    yardScene.hang(dyeCanvas)
+    yardScene.hang(dryCanvas)
     sound.verdict(2)
   } else {
     const pct = Math.round(matchAnyWay(made, wanted(order, 64)) * 100)
@@ -631,7 +699,7 @@ async function reveal() {
     const gain = earned() - before
     const line = ['Not what was asked for. Nothing paid.', 'Near enough. Paid less than half.', 'Close. Most of the price.', 'Just what was asked for. Full price.'][stars]
     box.innerHTML = `<span class="pct">${pct}%</span><span class="stars">${starText(stars)}</span><small>${line}${gain ? ` +${naira(gain)}` : ''}</small>`
-    if (stars) yardScene.hang(dyeCanvas)
+    if (stars) yardScene.hang(dryCanvas)
     sound.verdict(stars)
   }
   showOrder(false)
@@ -640,6 +708,7 @@ async function reveal() {
 
 function fresh() {
   if (yard.busy) return
+  lean(0)
   Object.assign(yard, { folds: [], poly: SQUARE, active: null, ties: [], dips: [], revealed: false })
   $('result').style.display = 'none'
   $('save').style.display = 'none'
@@ -780,10 +849,14 @@ function refresh() {
   $('again').disabled = busy
   const more = yard.mode === 'orders' && yard.index + 1 < ORDERS.length && unlocked(yard.index + 1)
   $('next').style.display = revealed && more ? '' : 'none'
+  const glow = teach()
   if (busy) return
   clearTimeout(hintTimer)
   const hint = $('hint')
-  if (revealed) hint.textContent = order ? 'Your cloth. Try again with a new cloth, or take the next order.' : 'Your cloth. Start another whenever you like.'
+  if (glow === 'undo') hint.textContent = 'This order needs two straight folds. Undo and fold side to side.'
+  else if (glow === 'bigknot') hint.textContent = 'Now pick Big knot.'
+  else if (lesson?.at) hint.textContent = 'Click inside the ring to tie the knot.'
+  else if (revealed) hint.textContent = order ? 'Your cloth. Try again with a new cloth, or take the next order.' : 'Your cloth. Start another whenever you like.'
   else if (dips.length >= FULL_DIPS) hint.textContent = 'Deep indigo. Unfold it and see what you made.'
   else if (dips.length) hint.textContent = `Dip ${dips.length} of ${FULL_DIPS}. More dips, deeper blue. Whatever you untie now comes out pale.`
   else if (yard.tool !== 'fold') hint.textContent = TOOL_HINT[yard.tool]
@@ -821,7 +894,7 @@ $('creases').addEventListener('click', () => {
   showOrder(false)
 })
 $('save').addEventListener('click', () => {
-  dyeCanvas.toBlob((blob) => {
+  dryCanvas.toBlob((blob) => {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = 'indigo-yard-cloth.png'
@@ -874,6 +947,75 @@ window.addEventListener('keydown', (ev) => {
   else if (k === 'arrowright' && $('next').style.display !== 'none') setOrder(yard.index + 1)
 })
 
+// ---------- a hand to follow on the first order ----------
+
+const arrow = new THREE.Group()
+{
+  const shape = new THREE.Shape()
+  shape.moveTo(0, -0.035)
+  shape.lineTo(0.42, -0.035)
+  shape.lineTo(0.42, -0.1)
+  shape.lineTo(0.62, 0)
+  shape.lineTo(0.42, 0.1)
+  shape.lineTo(0.42, 0.035)
+  shape.lineTo(0, 0.035)
+  const flat = new THREE.Mesh(
+    new THREE.ShapeGeometry(shape),
+    new THREE.MeshBasicMaterial({ color: 0xfff1c9, transparent: true, depthTest: false, side: THREE.DoubleSide }),
+  )
+  flat.rotation.x = -Math.PI / 2
+  flat.renderOrder = 7
+  arrow.add(flat)
+  arrow.visible = false
+  scene.add(arrow)
+}
+const coachRing = ghost.clone()
+coachRing.material = ghost.material.clone()
+scene.add(coachRing)
+let lesson = null // what to show: { from, to } for a fold, { at, r } for a knot
+
+const coaching = () => yard.started && yard.mode === 'orders' && yard.index === 0 && !bestOf(ORDERS[0]) && !yard.revealed
+
+// Work out the next step of "Four moons" from where the player has got to.
+function teach() {
+  lesson = null
+  let glow = null
+  if (coaching() && !yard.busy) {
+    const c = centroid(yard.poly)
+    const { folds, ties, dips } = yard
+    const straight = folds.every((f) => Math.abs(f.n[0]) < 0.01 || Math.abs(f.n[1]) < 0.01)
+    if (dips.length >= FULL_DIPS) glow = 'reveal'
+    else if (ties.length) glow = 'dip'
+    else if (folds.length === 0) lesson = { from: [0.88, 0.5], to: [0.3, 0.5] }
+    else if (folds.length === 1 && straight) {
+      const sideways = Math.abs(folds[0].n[0]) > 0.5
+      lesson = sideways ? { from: [c[0], 0.88], to: [c[0], 0.3] } : { from: [0.88, c[1]], to: [0.3, c[1]] }
+    } else if (folds.length === 2 && straight) {
+      if (yard.tool === 'bigknot') lesson = { at: c, r: 0.085 }
+      else glow = 'bigknot'
+    } else glow = 'undo'
+  }
+  for (const b of document.querySelectorAll('#bar button')) b.classList.toggle('pulse', (b.id || b.dataset.tool) === glow)
+  return glow
+}
+
+function coach(now) {
+  const beat = (now % 1500) / 1500
+  arrow.visible = !!lesson?.from && !drag
+  coachRing.visible = !!lesson?.at && !drag
+  if (arrow.visible) {
+    const a = world(lesson.from, stackHeight() + 0.03)
+    const b = world(lesson.to, stackHeight() + 0.03)
+    arrow.position.copy(a).lerp(b, smooth(beat) * 0.55)
+    arrow.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x)
+    arrow.children[0].material.opacity = Math.sin(Math.PI * beat) * 0.95
+  }
+  if (coachRing.visible) {
+    coachRing.position.copy(world(lesson.at, stackHeight() + 0.014))
+    coachRing.scale.setScalar(lesson.r * CL * (1 + 0.12 * Math.sin(beat * Math.PI * 2)))
+  }
+}
+
 // ---------- camera ----------
 
 // Everything the player works with: the mat and the vat.
@@ -887,16 +1029,30 @@ for (let a = 0; a < 8; a++) {
 
 let workDist = 8
 
-function aim(dist, pitch) {
-  camera.position.set(LOOK.x, LOOK.y + dist * Math.sin(pitch), LOOK.z + dist * Math.cos(pitch))
-  camera.lookAt(LOOK)
+function aim(dist, pitch, look = LOOK) {
+  camera.position.set(look.x, look.y + dist * Math.sin(pitch), look.z + dist * Math.cos(pitch))
+  camera.lookAt(look)
   camera.updateMatrixWorld()
+}
+
+// Lean in over the mat for the unfolding, and sit back afterwards.
+const MAT_LOOK = new THREE.Vector3(0.12, 0, -0.12)
+const eye = new THREE.Vector3()
+let leanT = 0
+function lean(to) {
+  const from = leanT
+  if (from === to) return
+  tween(900, (t) => {
+    leanT = from + (to - from) * t
+    place()
+  })
 }
 
 // From the gate, a wider and lower look at the yard; at the mat, the working view.
 function place() {
   const k = smooth(viewT)
-  aim(workDist * (1.32 - 0.32 * k), PITCH - (1 - k) * 0.16)
+  const f = smooth(leanT)
+  aim(workDist * (1.32 - 0.32 * k) * (1 - 0.3 * f), PITCH - (1 - k) * 0.16 + 0.1 * f, eye.copy(LOOK).lerp(MAT_LOOK, f))
 }
 
 function fit() {
@@ -938,6 +1094,9 @@ function frame(now) {
     }
   }
   if (wet > 0) wet = Math.max(0, wet - dt * 0.22)
+  air(dt)
+  drip(dt)
+  coach(now)
   clothMat.color.setScalar(1 - 0.24 * wet)
   clothMat.roughness = 0.93 - 0.45 * wet
   yardScene.update(now)
@@ -968,4 +1127,4 @@ setOrder(start)
 fit()
 requestAnimationFrame(frame)
 
-if (import.meta.env.DEV) window.yard = yard
+if (import.meta.env.DEV) Object.assign(window, { yard, dyeCanvas })

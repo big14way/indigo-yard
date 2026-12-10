@@ -30,6 +30,8 @@
       button.on { background: var(--cream); color: var(--ink); border-color: var(--cream); font-weight: 650; }
       button.go { background: var(--indigo); border-color: #6c8ce6; font-weight: 650; }
       button.go:hover:not(:disabled) { background: #3d66d6; }
+      button.pulse:not(:disabled) { animation: pulse 1.1s ease-in-out infinite; border-color: var(--cream); }
+      @keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(241, 233, 212, 0.28), 0 0 22px rgba(241, 233, 212, 0.45); } }
       kbd { font: 600 10px/1 ui-monospace, Menlo, monospace; opacity: 0.55; margin-left: 6px; }
       .eyebrow { font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--raffia); font-weight: 650; }
 
