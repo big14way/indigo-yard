@@ -151,10 +151,20 @@ function shades(levels) {
   return share
 }
 
-// How close two cloths are, 0 to 1. It compares where each stayed light, and
-// how light. A mark within about a finger's width of where it should be counts.
-export function match(made, wanted) {
+// How two cloths compare: `right` is the share of the marks made that were
+// asked for, `found` the share of the marks asked for that were made, `tone`
+// how well the shades agree, and `score` puts them together, 0 to 1.
+// A mark within about a finger's width of where it should be counts.
+export function compare(made, wanted) {
   const size = Math.round(Math.sqrt(made.length))
+  // each cloth is read against its own deepest blue, so a cloth dipped too few
+  // times still shows whether its marks are right; it pays for the paleness below
+  const deepA = made.reduce((m, v) => Math.max(m, v), 0)
+  const deepB = wanted.reduce((m, v) => Math.max(m, v), 0)
+  const pale = deepA < deepB - 0.1
+  if (deepA < 1e-6) return { score: deepB < 1e-6 ? 1 : 0, right: 0, found: 0, tone: 0, pale }
+  made = made.map((v) => v / deepA)
+  wanted = wanted.map((v) => v / (deepB || 1))
   const a = made.map((v) => 1 - v)
   const b = wanted.map((v) => 1 - v)
   const r = Math.max(1, Math.round(size * 0.035))
@@ -167,15 +177,13 @@ export function match(made, wanted) {
   for (let i = 0; i < a.length; i++) {
     sumA += a[i]
     sumB += b[i]
-    keptA += Math.min(a[i], nearB[i]) // marks made that were asked for
-    keptB += Math.min(b[i], nearA[i]) // marks asked for that were made
+    keptA += Math.min(a[i], nearB[i])
+    keptB += Math.min(b[i], nearA[i])
   }
-  if (sumA < 1e-6 && sumB < 1e-6) return 1
-  if (sumA < 1e-6 || sumB < 1e-6) return 0
+  if (sumA < 1e-6 && sumB < 1e-6) return { score: 1, right: 1, found: 1, tone: 1, pale }
+  if (sumA < 1e-6 || sumB < 1e-6) return { score: 0, right: 0, found: 0, tone: 0, pale }
   const right = keptA / sumA
   const found = keptB / sumB
-  if (right + found === 0) return 0
-  // the right marks in the wrong shade or size lose up to half
   const shadesA = shades(made)
   const shadesB = shades(wanted)
   let apart = 0
@@ -185,14 +193,24 @@ export function match(made, wanted) {
     total += shadesA[i] + shadesB[i]
   }
   const tone = total ? 1 - apart / total : 1
-  return ((2 * right * found) / (right + found)) * (0.5 + 0.5 * tone)
+  // cubed, so a cloth with a third of its marks missing or misplaced is plainly
+  // a different cloth, while one a finger's width out loses almost nothing
+  const R = right ** 3
+  const F = found ** 3
+  const depth = Math.min(1, deepA / (deepB || 1))
+  const score = R + F ? ((2 * R * F) / (R + F)) * (0.3 + 0.7 * tone) * (0.3 + 0.7 * depth) : 0
+  const rest = (sh) => sh[1] + sh[2] + sh[3]
+  // white and in-between blue, as shares of each cloth: [made, wanted]
+  return { score, right, found, tone, pale, whites: [shadesA[0], shadesB[0]], blues: [rest(shadesA), rest(shadesB)] }
 }
 
-// A cloth turned or flipped is the same cloth, so take the best of the eight ways.
-export function matchAnyWay(made, wanted) {
+export const match = (made, wanted) => compare(made, wanted).score
+
+// A cloth turned or flipped is the same cloth, so judge it the best of the eight ways.
+export function judge(made, wanted) {
   const size = Math.round(Math.sqrt(made.length))
   const turned = new Float32Array(made.length)
-  let best = 0
+  let best = null
   for (let way = 0; way < 8; way++) {
     for (let j = 0; j < size; j++) {
       for (let i = 0; i < size; i++) {
@@ -202,7 +220,10 @@ export function matchAnyWay(made, wanted) {
         turned[j * size + i] = made[y * size + x]
       }
     }
-    best = Math.max(best, match(turned, wanted))
+    const one = compare(turned, wanted)
+    if (!best || one.score > best.score) best = one
   }
   return best
 }
+
+export const matchAnyWay = (made, wanted) => judge(made, wanted).score

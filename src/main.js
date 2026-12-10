@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { SQUARE, centroid, chord, clip, creaseAt, foldPoint, inside, neatFolds, side, topFace } from './fold.js'
-import { FULL_DIPS, dyeLevels, dyeRows, matchAnyWay, paintCloth } from './dye.js'
+import { FULL_DIPS, dyeLevels, dyeRows, judge, paintCloth } from './dye.js'
 import { ORDERS, TOOLS, dailyOrder, orderAt, priceOf } from './orders.js'
 import { buildYard } from './yard.js'
 import * as sound from './sound.js'
@@ -651,12 +651,28 @@ function wanted(order, size) {
   return wantedCache.get(key)
 }
 
+// One plain line on what to change next time.
+function whatWentWrong(v, dipped) {
+  if (!dipped) return 'It never went in the vat.'
+  if (v.pale) return 'Too pale. It wanted more dips.'
+  if (v.right < 0.8 && v.found < 0.8) return 'The marks are in the wrong places. Look again at the folds.'
+  if (v.found < 0.9) return 'Some of the marks are missing.'
+  if (v.right < 0.9) return 'There are marks nobody asked for.'
+  if (v.tone < 0.85) {
+    const white = v.whites[0] - v.whites[1]
+    if (Math.abs(v.blues[0] - v.blues[1]) > Math.abs(white) * 0.6) return 'Right places, wrong shades. What comes off between dips turns pale.'
+    return white < 0 ? 'Right places, but the marks are too small.' : 'Right places, but the marks are too big.'
+  }
+  return 'The marks are a little out of place.'
+}
+
 async function reveal() {
   if (!idle() || (!yard.folds.length && !yard.dips.length)) return
   yard.busy = true
   ghost.visible = false
   refresh()
   const order = yard.order
+  const dipped = yard.dips.length
   const made = dyeLevels(yard.folds, yard.dips, 64)
   dyeCtx.drawImage(dryCanvas, 0, 0)
   dyeTex.needsUpdate = true
@@ -688,7 +704,8 @@ async function reveal() {
     yardScene.hang(dryCanvas)
     sound.verdict(2)
   } else {
-    const pct = Math.round(matchAnyWay(made, wanted(order, 64)) * 100)
+    const verdict = judge(made, wanted(order, 64))
+    const pct = dipped ? Math.round(verdict.score * 100) : 0
     const stars = starsFor(pct)
     const before = earned()
     if (pct > bestOf(order)) {
@@ -700,6 +717,13 @@ async function reveal() {
     if (gain) platform.postEarned(earned())
     const line = ['Not what was asked for. Nothing paid.', 'Near enough. Paid less than half.', 'Close. Most of the price.', 'Just what was asked for. Full price.'][stars]
     box.innerHTML = `<span class="pct">${pct}%</span><span class="stars">${starText(stars)}</span><small>${line}${gain ? ` +${naira(gain)}` : ''}</small>`
+    const why = stars < 3 ? whatWentWrong(verdict, dipped) : ''
+    if (why) {
+      const tip = document.createElement('small')
+      tip.className = 'why'
+      tip.textContent = why
+      box.append(tip)
+    }
     if (stars) yardScene.hang(dryCanvas)
     sound.verdict(stars)
   }

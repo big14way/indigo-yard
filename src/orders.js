@@ -3,6 +3,7 @@
 // yard can really make.
 
 import { SQUARE, chord, clip, inside, neatFolds } from './fold.js'
+import { dyeLevels } from './dye.js'
 
 const S = Math.SQRT1_2
 const H = { c: [0.5, 0.5], n: [1, 0] } // in half, side to side
@@ -33,8 +34,8 @@ const eye = knot(0.25, 0.25, 0.085)
 const pupil = knot(0.25, 0.25)
 const stone = knot(0.03125, 0.25)
 const stone2 = knot(0.03125, 0.75)
-const wide = cord(0.0625, 0, 0.0625, 1, 0.03)
-const thin = cord(0.1875, 0, 0.1875, 1, 0.014)
+const wide = cord(0.0625, 0, 0.0625, 1)
+const thin = cord(0.1875, 0, 0.1875, 1)
 const wingA = stitch(0.0625, 0.4375, 0.25, 0.25)
 const wingB = stitch(0.25, 0.25, 0.4375, 0.4375)
 const wingC = stitch(0.0625, 0.25, 0.25, 0.0625)
@@ -74,7 +75,7 @@ export const ORDERS = [
     'White stripes with pale stones along the edge.',
     [H, Q], [[road, stone, stone2], [road, stone, stone2], [road], [road]]),
   order('Three blues', 'Folake, for her daughter', 12000, 4,
-    'A wide white band and a thin pale one.',
+    'Two cords. One stays on for every dip, the other comes off after two.',
     [H, Q], [[wide, thin], [wide, thin], [wide], [wide]]),
   order('Bird tracks', 'Ayo, for a wedding', 14000, 5,
     'New: the needle. A stitched line pulls the cloth tight and leaves a thin white track. Drag from point to point.',
@@ -109,8 +110,19 @@ export function today() {
   return new Date().toISOString().slice(0, 10)
 }
 
-// A cloth made up from a seed: a few folds, then resists on the packet.
+// A cloth made up from a seed. Ones that come out nearly blank or mostly
+// white are passed over for the next one.
 function invent(seedText) {
+  for (let turn = 0; ; turn++) {
+    const made = attempt(turn ? `${seedText} #${turn}` : seedText)
+    const cloth = dyeLevels(made.folds, made.dips, 48)
+    const white = cloth.reduce((sum, v) => sum + (1 - v), 0) / cloth.length
+    if ((white > 0.03 && white < 0.3) || turn > 20) return made
+  }
+}
+
+// A few folds, then resists on the packet.
+function attempt(seedText) {
   const rnd = seeded(seedText)
   const pick = (list) => list[Math.floor(rnd() * list.length)]
   let poly = SQUARE
@@ -149,7 +161,7 @@ function invent(seedText) {
   ;(rnd() < 0.5 ? leave : stay).push(knot(second[0], second[1]))
   if (rnd() < 0.4) {
     const third = spot(0.02)
-    leave.push(knot(third[0], third[1], 0.035))
+    leave.push(knot(third[0], third[1]))
   }
   const resists = stay.length + leave.length
   return {

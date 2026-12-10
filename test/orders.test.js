@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { foldPoint } from '../src/fold.js'
-import { dyeLevels, match } from '../src/dye.js'
+import { SQUARE, chord, clip, foldPoint } from '../src/fold.js'
+import { dyeLevels, judge, match, matchAnyWay } from '../src/dye.js'
 import { ORDERS, dailyOrder, orderAt, priceOf, walkIn } from '../src/orders.js'
 
 const light = (lv) => lv.reduce((sum, v) => sum + (1 - v), 0) / lv.length
@@ -26,13 +26,62 @@ test('every resist in an order sits on the folded packet', () => {
   }
 })
 
-test('no two orders ask for the same cloth', () => {
+// The same recipe as the yard's tools make it: two knot sizes, one cord width,
+// and a cord that always runs right across the packet.
+function byHand(o) {
+  let poly = SQUARE
+  for (const f of o.folds) poly = clip(poly, f)
+  const seen = new Map()
+  const hand = (t) => {
+    if (seen.has(t)) return seen.get(t)
+    let made = t
+    if (t.type === 'knot') made = { ...t, r: t.r > 0.0675 ? 0.085 : 0.05 }
+    if (t.type === 'cord') {
+      const len = Math.hypot(t.b[0] - t.a[0], t.b[1] - t.a[1])
+      const seg = chord(poly, t.a, [(t.b[0] - t.a[0]) / len, (t.b[1] - t.a[1]) / len])
+      made = { type: 'cord', a: seg[0], b: seg[1], w: 0.018 }
+    }
+    seen.set(t, made)
+    return made
+  }
+  return o.dips.map((d) => d.map(hand))
+}
+
+test('every order can be made in full with the tools in the yard', () => {
+  const all = [...ORDERS, ...Array.from({ length: 30 }, (_, i) => walkIn(i + 1)), dailyOrder('2026-12-11'), dailyOrder('2027-02-03')]
+  for (const o of all) {
+    const score = matchAnyWay(dyeLevels(o.folds, byHand(o), 64), dyeLevels(o.folds, o.dips, 64))
+    assert.ok(score >= 0.97, `${o.name}: ${score}`)
+  }
+})
+
+test('the wrong cloth never earns two stars', () => {
   const cloths = ORDERS.map((o) => dyeLevels(o.folds, o.dips, 64))
   for (let i = 0; i < cloths.length; i++) {
-    for (let j = i + 1; j < cloths.length; j++) {
-      assert.ok(match(cloths[i], cloths[j]) < 0.9, `${ORDERS[i].name} and ${ORDERS[j].name}`)
+    for (let j = 0; j < cloths.length; j++) {
+      if (i !== j) assert.ok(matchAnyWay(cloths[i], cloths[j]) < 0.75, `${ORDERS[i].name} for ${ORDERS[j].name}`)
     }
   }
+})
+
+test('a lazy cloth earns nothing, a pale one earns less, and the judge says why', () => {
+  for (const o of [...ORDERS, walkIn(1), walkIn(2), walkIn(3)]) {
+    const want = dyeLevels(o.folds, o.dips, 64)
+    for (const dips of [0, 1, 2, 4]) {
+      const plain = dyeLevels([], Array.from({ length: dips }, () => []), 64)
+      assert.ok(matchAnyWay(plain, want) < 0.6, `${o.name}: plain cloth, ${dips} dips`)
+    }
+    const half = judge(dyeLevels(o.folds, o.dips.slice(0, 2), 64), want)
+    assert.ok(half.score < 0.75 && half.pale, `${o.name}: two dips of four scored ${half.score}`)
+  }
+  const moons = ORDERS[0]
+  const ringed = ORDERS[6]
+  const shade = judge(dyeLevels(moons.folds, moons.dips, 64), dyeLevels(ringed.folds, ringed.dips, 64))
+  assert.ok(shade.right > 0.9 && shade.found > 0.9 && shade.tone < 0.85)
+  assert.ok(Math.abs(shade.blues[0] - shade.blues[1]) > Math.abs(shade.whites[0] - shade.whites[1]) * 0.6)
+  const small = judge(dyeLevels(moons.folds, moons.dips.map(() => [{ type: 'knot', q: [0.25, 0.25], r: 0.05 }]), 64), dyeLevels(moons.folds, moons.dips, 64))
+  assert.ok(small.tone < 0.85 && small.whites[0] < small.whites[1])
+  assert.ok(Math.abs(small.blues[0] - small.blues[1]) < Math.abs(small.whites[0] - small.whites[1]) * 0.6)
 })
 
 test('the cloth of the day is the same all day and changes with the date', () => {
@@ -55,7 +104,7 @@ test('walk-in customers keep coming with cloths that have a pattern', () => {
   for (let n = 1; n <= 40; n++) {
     const o = walkIn(n)
     const lv = dyeLevels(o.folds, o.dips, 64)
-    assert.ok(light(lv) > 0.004 && light(lv) < 0.7, `${o.name}: ${light(lv)}`)
+    assert.ok(light(lv) > 0.02 && light(lv) < 0.35, `${o.name}: ${light(lv)}`)
     for (const tie of new Set(o.dips.flat())) {
       for (const p of tie.q ? [tie.q] : [tie.a, tie.b]) {
         const f = foldPoint(o.folds, p[0], p[1], {})
