@@ -1,0 +1,27 @@
+{
+  "title": "Indigo Yard",
+  "tagline": "Fold, tie and dip cloth in indigo, then unfold it to see what your folds made.",
+  "description": "Fold a cloth, tie it with knots, cords, stitches and starch paste, and dip it in an indigo vat the way Yoruba adire dyers do. Every fold doubles the pattern, and what is tied stays white. Unfold it to see what you made and match each customer's order. Thirteen orders, a cloth of the day and a free dyeing mode.",
+  "genre": "auto",
+  "kind": "game",
+  "build": {
+    "command": "npm run build",
+    "output": "dist"
+  },
+  "controls": ["mouse", "keyboard"],
+  "players": "single",
+  "requires": {
+    "renderer": "webgl2",
+    "desktopOnly": true
+  },
+  "leaderboards": [
+    {
+      "key": "earned",
+      "order": "desc",
+      "label": "Naira earned",
+      "min": 0,
+      "max": 20000000
+    }
+  ],
+  "sdk": "^0.5"
+}

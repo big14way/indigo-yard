@@ -4,6 +4,7 @@ import { FULL_DIPS, dyeLevels, matchAnyWay, paintCloth } from './dye.js'
 import { ORDERS, TOOLS, dailyOrder } from './orders.js'
 import { buildYard } from './yard.js'
 import * as sound from './sound.js'
+import * as platform from './platform.js'
 
 const CL = 1.6 // cloth edge, world units
 const SEG = 96 // cloth mesh squares per side
@@ -698,6 +699,7 @@ async function reveal() {
       keep()
     }
     const gain = earned() - before
+    if (gain) platform.postEarned(earned())
     const line = ['Not what was asked for. Nothing paid.', 'Near enough. Paid less than half.', 'Close. Most of the price.', 'Just what was asked for. Full price.'][stars]
     box.innerHTML = `<span class="pct">${pct}%</span><span class="stars">${starText(stars)}</span><small>${line}${gain ? ` +${naira(gain)}` : ''}</small>`
     if (stars) yardScene.hang(dryCanvas)
@@ -815,6 +817,25 @@ function openBook(open) {
     })
     pages.append(b)
   })
+  const list = $('takings')
+  list.textContent = ''
+  platform.takings().then((rows) => {
+    if (!rows || !rows.length || !$('book').classList.contains('open')) return
+    const head = document.createElement('div')
+    head.className = 'eyebrow'
+    head.textContent = 'Best takings'
+    list.append(head)
+    for (const r of rows) {
+      const row = document.createElement('div')
+      row.className = 'taking' + (r.mine ? ' mine' : '')
+      const who = document.createElement('span')
+      who.textContent = `${r.rank}. ${r.name}`
+      const sum = document.createElement('b')
+      sum.textContent = naira(r.score)
+      row.append(who, sum)
+      list.append(row)
+    }
+  })
 }
 
 let hintTimer = 0
@@ -904,10 +925,12 @@ $('save').addEventListener('click', () => {
   })
 })
 
+let hostMuted = false
+let paused = false
 function setMute(on) {
   save.muted = on
   keep()
-  sound.setMuted(on)
+  sound.setMuted(on || hostMuted || paused)
   $('mute').textContent = on ? 'Sound off' : 'Sound on'
 }
 $('mute').addEventListener('click', () => setMute(!save.muted))
@@ -917,7 +940,7 @@ $('begin').addEventListener('click', () => {
   yard.started = true
   document.body.classList.remove('titled')
   $('title').classList.add('gone')
-  sound.setMuted(save.muted)
+  sound.setMuted(save.muted || hostMuted || paused)
   sound.air()
   sound.verdict(3)
   tween(1500, (t) => {
@@ -1085,6 +1108,7 @@ let last = performance.now()
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000)
   last = now
+  if (paused) return requestAnimationFrame(frame)
   for (let i = tweens.length - 1; i >= 0; i--) {
     const w = tweens[i]
     const t = Math.min(1, Math.max(0, (now - w.t0) / w.ms))
@@ -1127,5 +1151,16 @@ if (start < 0) start = 0
 setOrder(start)
 fit()
 requestAnimationFrame(frame)
+
+platform.start({
+  onPause: (on) => {
+    paused = on
+    sound.setMuted(save.muted || hostMuted || paused)
+  },
+  onMute: (on) => {
+    hostMuted = on
+    sound.setMuted(save.muted || hostMuted || paused)
+  },
+})
 
 if (import.meta.env.DEV) Object.assign(window, { yard, dyeCanvas })

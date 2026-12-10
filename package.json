@@ -10,6 +10,7 @@
     "test": "node --test test/"
   },
   "dependencies": {
+    "@opengamehq/sdk": "^0.5.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

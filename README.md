@@ -34,7 +34,7 @@ npm test        # folding, dye and order tests
 npm run build   # static files in dist/
 ```
 
-It is plain static files: no server, no login, no network calls.
+It is plain static files with no server and no login. Away from OpenGame it makes no network calls. On OpenGame it uses the platform's SDK to follow the page's pause and mute buttons and to post the player's earnings to a leaderboard.
 
 ## How it is made
 
@@ -43,6 +43,7 @@ It is plain static files: no server, no login, no network calls.
 - `src/orders.js`: the orders, each stored as a recipe so the cloth shown is one the yard can really make, and the cloth of the day.
 - `src/yard.js`: the yard, built in Three.js.
 - `src/sound.js`: all sound, made with the Web Audio API.
+- `src/platform.js`: the link to the OpenGame page (pause, mute, leaderboard). It does nothing anywhere else.
 - `src/main.js`: the cloth mesh, the tools and the interface.
 
 Every texture, model and sound is generated in code. There are no image, model or audio files.

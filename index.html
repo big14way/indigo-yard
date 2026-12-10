@@ -78,6 +78,9 @@
       .page i { font-style: normal; color: var(--raffia); font-size: 12px; letter-spacing: 1px; }
       .page.locked canvas { filter: brightness(0.35) saturate(0.4); }
       .page.here { outline: 2px solid var(--cream); }
+      #takings { margin-top: 18px; }
+      .taking { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .taking.mine { color: var(--raffia); font-weight: 650; }
 
       /* title */
       #title { background: linear-gradient(180deg, rgba(12, 14, 40, 0.5), rgba(12, 14, 40, 0.2) 45%, rgba(12, 14, 40, 0.62)); transition: opacity 0.6s; }
@@ -149,6 +152,7 @@
           <button id="close-book">Close</button>
         </header>
         <div id="pages"></div>
+        <div id="takings"></div>
       </div>
     </div>
 
