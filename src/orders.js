@@ -146,8 +146,19 @@ function attempt(seedText) {
   }
   const stay = []
   const leave = []
-  const first = spot(0.04)
-  stay.push(rnd() < 0.5 ? knot(first[0], first[1], 0.085) : knot(first[0], first[1]))
+  // knots keep clear of each other, so each can be tied and untied by itself
+  const knots = []
+  const newKnot = (r) => {
+    for (let tries = 0; tries < 40; tries++) {
+      const at = spot(r > 0.06 ? 0.04 : 0.02)
+      if (knots.every((k) => Math.hypot(k.q[0] - at[0], k.q[1] - at[1]) > k.r + r + 0.01)) {
+        knots.push(knot(at[0], at[1], r))
+        return knots[knots.length - 1]
+      }
+    }
+    return null
+  }
+  stay.push(newKnot(rnd() < 0.5 ? 0.085 : 0.05))
   const kind = rnd()
   if (kind < 0.35) {
     const seg = chord(poly, spot(0.02), pick([[1, 0], [0, 1], [S, S], [S, -S]]))
@@ -157,11 +168,11 @@ function attempt(seedText) {
     const b = spot(0.02)
     if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.08) stay.push(stitch(a[0], a[1], b[0], b[1]))
   }
-  const second = spot(0.02)
-  ;(rnd() < 0.5 ? leave : stay).push(knot(second[0], second[1]))
+  const second = newKnot(0.05)
+  if (second) (rnd() < 0.5 ? leave : stay).push(second)
   if (rnd() < 0.4) {
-    const third = spot(0.02)
-    leave.push(knot(third[0], third[1]))
+    const third = newKnot(0.05)
+    if (third) leave.push(third)
   }
   const resists = stay.length + leave.length
   return {

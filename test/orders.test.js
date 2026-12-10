@@ -105,6 +105,8 @@ test('walk-in customers keep coming with cloths that have a pattern', () => {
     const o = walkIn(n)
     const lv = dyeLevels(o.folds, o.dips, 64)
     assert.ok(light(lv) > 0.02 && light(lv) < 0.35, `${o.name}: ${light(lv)}`)
+    const knots = [...new Set(o.dips.flat())].filter((t) => t.type === 'knot')
+    for (const a of knots) for (const b of knots) if (a !== b) assert.ok(Math.hypot(a.q[0] - b.q[0], a.q[1] - b.q[1]) > a.r + b.r, `${o.name}: knots overlap`)
     for (const tie of new Set(o.dips.flat())) {
       for (const p of tie.q ? [tie.q] : [tie.a, tie.b]) {
         const f = foldPoint(o.folds, p[0], p[1], {})
