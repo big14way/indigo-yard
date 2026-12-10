@@ -355,7 +355,7 @@ export function buildYard(scene, { clothSize, potAt, potScale, liquidY }) {
   // drying line
   const LINE_Z = -3.3
   const LINE_Y = 2.0
-  const X0 = -3.5
+  const X0 = -2.7
   const X1 = 7.6
   const sag = (x) => LINE_Y - 0.2 * (1 - ((x - (X0 + X1) / 2) / ((X1 - X0) / 2)) ** 2)
   for (const x of [X0, X1]) {

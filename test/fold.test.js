@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SQUARE, clip, foldPoint, neatFolds, inside } from '../src/fold.js'
-import { dyeLevels, match } from '../src/dye.js'
+import { SQUARE, clip, foldPoint, neatFolds, inside, topFace } from '../src/fold.js'
+import { dyeLevels, match, matchAnyWay } from '../src/dye.js'
 
 const H = { c: [0.5, 0.5], n: [1, 0] }
 const V = { c: [0.5, 0.5], n: [0, 1] }
@@ -45,4 +45,24 @@ test('one knot on a quarter-folded cloth leaves four light circles', () => {
   assert.ok(score(near) > 0.95)
   assert.ok(score(far) < 0.3)
   assert.ok(score(small) > 0.6 && score(small) < 0.9)
+})
+
+test('the top face of a packet is the cloth that the last fold laid there', () => {
+  const D = { c: [0.25, 0.25], n: [Math.SQRT1_2, -Math.SQRT1_2] }
+  for (const folds of [[], [H], [H, V], [H, V, D]]) {
+    const p = [0.1, 0.3]
+    const uv = topFace(folds, p)
+    const back = foldPoint(folds, uv[0], uv[1], {})
+    assert.ok(Math.hypot(back.x - p[0], back.y - p[1]) < 1e-9)
+    assert.equal(back.layer, back.stack - 1)
+  }
+})
+
+test('a cloth turned a quarter still matches', () => {
+  const paste = { type: 'paste', pts: [[0.2, 0.2], [0.4, 0.2], [0.4, 0.3]], r: 0.03 }
+  const turned = { type: 'paste', pts: [[0.8, 0.2], [0.8, 0.4], [0.7, 0.4]], r: 0.03 }
+  const a = dyeLevels([], [[paste], [paste], [paste], [paste]], 64)
+  const b = dyeLevels([], [[turned], [turned], [turned], [turned]], 64)
+  assert.ok(match(a, b) < 0.3)
+  assert.ok(matchAnyWay(a, b) > 0.9)
 })

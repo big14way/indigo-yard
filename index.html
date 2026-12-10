@@ -4,74 +4,154 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Indigo Yard</title>
+    <meta name="description" content="Fold, tie and dip cloth in indigo the way Yoruba adire dyers do, then unfold it to see what your folds made." />
     <style>
       :root {
         --ink: #101a44;
-        --cream: #efe7d2;
-        --clay: #b4643a;
-        --raffia: #c9a468;
+        --night: rgba(15, 20, 52, 0.86);
+        --cream: #f1e9d4;
+        --soft: rgba(241, 233, 212, 0.72);
+        --line: rgba(241, 233, 212, 0.2);
+        --raffia: #d7b06c;
+        --indigo: #2f55bd;
       }
       * { box-sizing: border-box; }
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #1b130d; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #1b130d; user-select: none; -webkit-user-select: none; }
       body { font: 15px/1.35 ui-rounded, 'Avenir Next', 'Segoe UI', system-ui, sans-serif; color: var(--cream); }
       canvas#yard { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-      .panel {
-        position: fixed; background: rgba(16, 20, 48, 0.82); border: 1px solid rgba(239, 231, 210, 0.18);
-        border-radius: 14px; backdrop-filter: blur(6px); padding: 14px 16px;
-      }
-      #order { top: 18px; left: 18px; width: 208px; }
-      #order h1 { margin: 0 0 2px; font-size: 13px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--raffia); font-weight: 600; }
-      #order h2 { margin: 0 0 10px; font-size: 19px; font-weight: 650; }
-      #order canvas { width: 176px; height: 176px; border-radius: 8px; display: block; }
-      #order p { margin: 10px 0 0; color: rgba(239, 231, 210, 0.75); font-size: 13px; }
-      #result { margin-top: 10px; font-size: 26px; font-weight: 700; display: none; }
-      #result small { display: block; font-size: 13px; font-weight: 500; color: rgba(239, 231, 210, 0.75); }
-      #bar { left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; white-space: nowrap; }
-      .group { display: flex; gap: 6px; align-items: center; }
-      .label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--raffia); margin-right: 4px; }
+      .panel { position: fixed; background: var(--night); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(8px); }
       button {
-        font: inherit; color: var(--cream); background: rgba(239, 231, 210, 0.08); border: 1px solid rgba(239, 231, 210, 0.22);
-        border-radius: 9px; padding: 8px 13px; cursor: pointer; transition: background 0.15s, transform 0.1s;
+        font: inherit; color: var(--cream); background: rgba(241, 233, 212, 0.08); border: 1px solid var(--line);
+        border-radius: 9px; padding: 8px 12px; cursor: pointer; transition: background 0.15s, transform 0.1s, opacity 0.2s;
       }
-      button:hover:not(:disabled) { background: rgba(239, 231, 210, 0.18); }
+      button:hover:not(:disabled) { background: rgba(241, 233, 212, 0.18); }
       button:active:not(:disabled) { transform: translateY(1px); }
-      button:disabled { opacity: 0.35; cursor: default; }
+      button:disabled { opacity: 0.32; cursor: default; }
       button.on { background: var(--cream); color: var(--ink); border-color: var(--cream); font-weight: 650; }
-      button.go { background: #2b4fb0; border-color: #5f82e0; font-weight: 650; }
-      button.go:hover:not(:disabled) { background: #3a62cf; }
+      button.go { background: var(--indigo); border-color: #6c8ce6; font-weight: 650; }
+      button.go:hover:not(:disabled) { background: #3d66d6; }
+      kbd { font: 600 10px/1 ui-monospace, Menlo, monospace; opacity: 0.55; margin-left: 6px; }
+      .eyebrow { font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--raffia); font-weight: 650; }
+
+      /* order card */
+      #card { top: 16px; left: 16px; width: 224px; padding: 10px 14px 14px; }
+      #modes { display: flex; gap: 4px; margin: 0 -4px 10px; }
+      #modes button { flex: 1; padding: 5px 0; font-size: 12.5px; border-radius: 7px; }
+      #card h2 { margin: 2px 0 0; font-size: 19px; font-weight: 680; }
+      #who { color: var(--soft); font-size: 13px; margin-bottom: 9px; }
+      #want { position: relative; width: 194px; height: 194px; }
+      #want canvas { position: absolute; inset: 0; width: 194px; height: 194px; border-radius: 8px; display: block; }
+      #note { margin: 9px 0 0; color: var(--soft); font-size: 13px; }
+      #pay { display: flex; justify-content: space-between; align-items: center; margin-top: 9px; font-size: 13px; color: var(--soft); min-height: 27px; }
+      #pay b { color: var(--cream); font-weight: 650; }
+      #creases { padding: 4px 9px; font-size: 12px; }
+      #result { margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line); display: none; }
+      #result .pct { font-size: 27px; font-weight: 720; line-height: 1.1; }
+      #result .stars { color: var(--raffia); letter-spacing: 2px; font-size: 17px; margin-left: 6px; }
+      #result small { display: block; font-size: 13px; color: var(--soft); margin-top: 2px; }
+      #save { margin-top: 9px; width: 100%; display: none; }
+
+      /* purse */
+      #purse { top: 16px; right: 16px; padding: 8px 8px 8px 16px; display: flex; gap: 10px; align-items: center; }
+      #earned { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+      /* tools */
+      #bar { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 16px; align-items: center; white-space: nowrap; padding: 10px 14px; }
+      .group { display: flex; gap: 6px; align-items: center; }
       #hint {
-        position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px;
-        background: rgba(16, 20, 48, 0.7); font-size: 14px; pointer-events: none; white-space: nowrap;
+        position: fixed; left: 50%; bottom: 86px; transform: translateX(-50%); padding: 7px 15px; border-radius: 999px;
+        background: rgba(15, 20, 52, 0.74); font-size: 14px; pointer-events: none; white-space: nowrap;
       }
+
+      /* day book */
+      .veil { position: fixed; inset: 0; display: none; place-items: center; background: rgba(10, 8, 20, 0.55); backdrop-filter: blur(3px); }
+      .veil.open { display: grid; }
+      #book-in { position: static; width: min(900px, 92vw); max-height: 88vh; overflow: auto; padding: 22px 26px 26px; }
+      #book-in header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
+      #book-in h1 { margin: 0; font-size: 24px; }
+      #pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px; }
+      .page { padding: 8px; text-align: left; border-radius: 11px; }
+      .page canvas { width: 100%; aspect-ratio: 1; border-radius: 7px; display: block; }
+      .page span { display: block; margin-top: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .page i { font-style: normal; color: var(--raffia); font-size: 12px; letter-spacing: 1px; }
+      .page.locked canvas { filter: brightness(0.35) saturate(0.4); }
+      .page.here { outline: 2px solid var(--cream); }
+
+      /* title */
+      #title { background: linear-gradient(180deg, rgba(12, 14, 40, 0.5), rgba(12, 14, 40, 0.2) 45%, rgba(12, 14, 40, 0.62)); transition: opacity 0.6s; }
+      #title.gone { opacity: 0; pointer-events: none; }
+      #title-in { text-align: center; text-shadow: 0 2px 24px rgba(8, 10, 30, 0.7); }
+      #title h1 { margin: 0; font-size: clamp(56px, 9vw, 132px); font-weight: 760; letter-spacing: -0.02em; line-height: 0.95; }
+      #title h1 em { font-style: normal; color: #9db5ff; }
+      #title p { margin: 18px auto 30px; font-size: clamp(16px, 1.5vw, 21px); max-width: 30em; color: var(--cream); }
+      #begin { font-size: 18px; padding: 13px 30px; border-radius: 999px; }
+      #title small { display: block; margin-top: 22px; color: var(--soft); font-size: 13px; }
+      body.titled #card, body.titled #purse, body.titled #bar, body.titled #hint { opacity: 0; pointer-events: none; }
+      #card, #purse, #bar, #hint { transition: opacity 0.6s; }
     </style>
   </head>
-  <body>
+  <body class="titled">
     <canvas id="yard"></canvas>
 
-    <div id="order" class="panel">
-      <h1 id="order-n">Order 1 of 3</h1>
-      <h2 id="order-name"></h2>
-      <canvas id="order-cloth" width="176" height="176"></canvas>
-      <p id="order-note"></p>
+    <div id="card" class="panel">
+      <div id="modes">
+        <button data-mode="orders" class="on">Orders</button>
+        <button data-mode="daily">Daily</button>
+        <button data-mode="free">Free</button>
+      </div>
+      <div class="eyebrow" id="count"></div>
+      <h2 id="name"></h2>
+      <div id="who"></div>
+      <div id="want"><canvas id="target" width="194" height="194"></canvas><canvas id="lines" width="194" height="194"></canvas></div>
+      <p id="note"></p>
+      <div id="pay"><span id="price"></span><button id="creases">Show folds</button></div>
       <div id="result"></div>
+      <button id="save">Save picture</button>
+    </div>
+
+    <div id="purse" class="panel">
+      <span class="eyebrow">Earned</span>
+      <span id="earned">₦0</span>
+      <button id="open-book">Day book<kbd>B</kbd></button>
+      <button id="mute">Sound on</button>
     </div>
 
     <div id="hint"></div>
 
     <div id="bar" class="panel">
-      <div class="group">
-        <span class="label">Hand</span>
-        <button data-tool="fold" class="on">Fold</button>
-        <button data-tool="knot">Knot</button>
-        <button data-tool="bigknot">Big knot</button>
-        <button data-tool="cord">Cord</button>
+      <div class="group" id="tools">
+        <button data-tool="fold">Fold<kbd>1</kbd></button>
+        <button data-tool="knot">Knot<kbd>2</kbd></button>
+        <button data-tool="bigknot">Big knot<kbd>3</kbd></button>
+        <button data-tool="cord">Cord<kbd>4</kbd></button>
+        <button data-tool="stitch">Stitch<kbd>5</kbd></button>
+        <button data-tool="paste">Paste<kbd>6</kbd></button>
       </div>
       <div class="group">
-        <button id="open">Open last fold</button>
-        <button id="dip" class="go">Dip</button>
-        <button id="reveal" class="go">Unfold</button>
-        <button id="again">New cloth</button>
-        <button id="next" style="display: none">Next order</button>
+        <button id="undo">Undo<kbd>Z</kbd></button>
+        <button id="dip" class="go">Dip<kbd>D</kbd></button>
+        <button id="reveal" class="go">Unfold<kbd>U</kbd></button>
+        <button id="again">New cloth<kbd>N</kbd></button>
+        <button id="next" class="go" style="display: none">Next order</button>
+      </div>
+    </div>
+
+    <div id="book" class="veil">
+      <div id="book-in" class="panel">
+        <header>
+          <h1>Day book</h1>
+          <button id="close-book">Close</button>
+        </header>
+        <div id="pages"></div>
+      </div>
+    </div>
+
+    <div id="title" class="veil open">
+      <div id="title-in">
+        <h1>Indigo <em>Yard</em></h1>
+        <p>Fold the cloth. Tie it. Dip it in the vat. Unfold it and see what your folds made.</p>
+        <button id="begin" class="go">Open the yard</button>
+        <small>Mouse and keyboard. Sound on.</small>
       </div>
     </div>
 

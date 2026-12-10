@@ -111,3 +111,25 @@ export const SQUARE = [
   [1, 1],
   [0, 1],
 ]
+
+// Which fold's crease runs through a point of the open cloth: its number, or -1.
+export function creaseAt(folds, u, v, width) {
+  let x = u
+  let y = v
+  for (let i = 0; i < folds.length; i++) {
+    const f = folds[i]
+    const d = (x - f.c[0]) * f.n[0] + (y - f.c[1]) * f.n[1]
+    if (Math.abs(d) < width) return i
+    if (d > 0) {
+      x -= 2 * d * f.n[0]
+      y -= 2 * d * f.n[1]
+    }
+  }
+  return -1
+}
+
+// The spot of the open cloth that faces up at a point of the folded packet.
+// The bottom layer never moves, and each fold lays part of it on top.
+export function topFace(folds, p) {
+  return folds.length ? reflect(p, folds[folds.length - 1]) : p
+}

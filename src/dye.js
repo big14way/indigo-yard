@@ -177,3 +177,22 @@ export function match(made, wanted) {
   const tone = total ? 1 - apart / total : 1
   return ((2 * right * found) / (right + found)) * (0.5 + 0.5 * tone)
 }
+
+// A cloth turned or flipped is the same cloth, so take the best of the eight ways.
+export function matchAnyWay(made, wanted) {
+  const size = Math.round(Math.sqrt(made.length))
+  const turned = new Float32Array(made.length)
+  let best = 0
+  for (let way = 0; way < 8; way++) {
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        let x = way & 1 ? size - 1 - i : i
+        let y = way & 2 ? size - 1 - j : j
+        if (way & 4) [x, y] = [y, x]
+        turned[j * size + i] = made[y * size + x]
+      }
+    }
+    best = Math.max(best, match(turned, wanted))
+  }
+  return best
+}

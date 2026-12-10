@@ -1,7 +1,9 @@
 import * as THREE from 'three'
-import { SQUARE, centroid, clip, foldPoint, inside, neatFolds, side } from './fold.js'
-import { FULL_DIPS, dyeLevels, match, paintCloth } from './dye.js'
+import { SQUARE, centroid, clip, creaseAt, foldPoint, inside, neatFolds, side, topFace } from './fold.js'
+import { FULL_DIPS, dyeLevels, matchAnyWay, paintCloth } from './dye.js'
+import { ORDERS, TOOLS, dailyOrder } from './orders.js'
 import { buildYard } from './yard.js'
+import * as sound from './sound.js'
 
 const CL = 1.6 // cloth edge, world units
 const SEG = 96 // cloth mesh squares per side
@@ -11,53 +13,54 @@ const MAX_DIPS = 6
 const POT = new THREE.Vector3(2.2, 0, -1.3)
 const POT_SCALE = 0.85
 const LIQUID_Y = 0.78 // inside the pot, before scaling
+const LIFT = 1.25 // carried above the rim
+const SUNK = LIQUID_Y * POT_SCALE - 0.55 // under the surface
 
-const H = { c: [0.5, 0.5], n: [1, 0] }
-const V = { c: [0.5, 0.5], n: [0, 1] }
-const DIAG = { c: [0.25, 0.25], n: [Math.SQRT1_2, -Math.SQRT1_2] }
-const moon = { type: 'knot', q: [0.25, 0.25], r: 0.085 }
-const road = { type: 'cord', a: [0.125, 0], b: [0.125, 1], w: 0.02 }
-const stud = { type: 'knot', q: [0.03125, 0.25], r: 0.05 }
-const stud2 = { type: 'knot', q: [0.03125, 0.75], r: 0.05 }
-const petal = { type: 'knot', q: [0.125, 0.3125], r: 0.05 }
-const seed = { type: 'knot', q: [0.3125, 0.4375], r: 0.05 }
+const $ = (id) => document.getElementById(id)
+const naira = (n) => '₦' + n.toLocaleString('en-NG')
+const starsFor = (pct) => (pct >= 90 ? 3 : pct >= 75 ? 2 : pct >= 60 ? 1 : 0)
+const payFor = (price, pct) => Math.round((price * [0, 0.4, 0.7, 1][starsFor(pct)]) / 100) * 100
+const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n)
 
-const ORDERS = [
-  {
-    name: 'Four moons',
-    note: 'Fold the cloth in half twice. Tie one big knot. Dip four times.',
-    folds: [H, V],
-    dips: [[moon], [moon], [moon], [moon]],
-  },
-  {
-    name: 'Road and stones',
-    note: 'A cord tied along a folded strip makes a stripe on every layer.',
-    folds: [H, { c: [0.25, 0.5], n: [1, 0] }],
-    dips: [[road, stud, stud2], [road, stud, stud2], [road], [road]],
-  },
-  {
-    name: 'Eight seeds',
-    note: 'A knot untied between dips comes out pale blue, not white.',
-    folds: [H, V, DIAG],
-    dips: [[petal, seed], [petal, seed], [petal], [petal]],
-  },
-]
+// ---------- what the player has earned, kept in the browser ----------
+
+const KEY = 'indigo-yard-1'
+const save = { best: {}, daily: {}, muted: false }
+try {
+  Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {})
+} catch {}
+function keep() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(save))
+  } catch {}
+}
+const bestOf = (order) => (order.daily ? save.daily[order.daily] : save.best[order.name]) || 0
+const unlocked = (i) => i === 0 || bestOf(ORDERS[i - 1]) >= 60
+function earned() {
+  let sum = 0
+  for (const o of ORDERS) sum += payFor(o.price, bestOf(o))
+  for (const pct of Object.values(save.daily)) sum += payFor(15000, pct)
+  return sum
+}
 
 const yard = {
-  order: 0,
+  mode: 'orders', // orders, daily or free
+  index: 0,
+  order: null,
   folds: [],
   poly: SQUARE,
   active: null, // the fold being made: { c, n, theta }
   ties: [],
-  dips: [], // one list of ties per dip
+  dips: [], // one list of resists per dip
   tool: 'fold',
   busy: false,
   revealed: false,
+  started: false,
 }
 
 // ---------- scene ----------
 
-const canvas = document.getElementById('yard')
+const canvas = $('yard')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.shadowMap.enabled = true
@@ -119,7 +122,7 @@ guide.renderOrder = 5
 scene.add(guide)
 
 const ghost = new THREE.Mesh(
-  new THREE.RingGeometry(0.9, 1, 48),
+  new THREE.RingGeometry(0.88, 1, 48),
   new THREE.MeshBasicMaterial({ color: 0xfff1c9, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide }),
 )
 ghost.rotation.x = -Math.PI / 2
@@ -167,19 +170,36 @@ function repaint() {
   dyeTex.needsUpdate = true
 }
 
-function stackHeight() {
-  return 2 ** yard.folds.length * TH
-}
-
+const stackHeight = () => 2 ** yard.folds.length * TH
 const world = (q, y = 0) => new THREE.Vector3((q[0] - 0.5) * CL, y, (q[1] - 0.5) * CL)
 
+// Where a spot of the open cloth lies on the packet, if it faces up.
+function onTop(uv) {
+  foldPoint(yard.folds, uv[0], uv[1], P)
+  return P.layer === P.stack - 1 ? [P.x, P.y] : null
+}
+
 const RAFFIA = new THREE.MeshStandardMaterial({ color: 0xcfa866, roughness: 0.8 })
+const THREAD = new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.7 })
+const UP = new THREE.Vector3(0, 1, 0)
 const DYED = [0xe9e1cc, 0x7f9bc9, 0x4a6eae, 0x2c4687, 0x18285e, 0x121c49, 0x0f173d]
+const PASTE = [0xf3e3b0, 0xc9c9b4, 0xaab3b8, 0x959fb0, 0x8a94a8, 0x838da3, 0x7e889f]
+
+function rod(a, b, radius, material) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), 8), material)
+  m.position.copy(a).lerp(b, 0.5)
+  m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize())
+  m.castShadow = true
+  return m
+}
 
 function showTies() {
+  for (const m of tieGroup.children) m.traverse((o) => o.geometry?.dispose())
   tieGroup.clear()
   const top = stackHeight()
-  const skin = new THREE.MeshStandardMaterial({ color: DYED[Math.min(yard.dips.length, DYED.length - 1)], roughness: 0.95 })
+  const shade = Math.min(yard.dips.length, DYED.length - 1)
+  const skin = new THREE.MeshStandardMaterial({ color: DYED[shade], roughness: 0.95 })
+  const starch = new THREE.MeshStandardMaterial({ color: PASTE[shade], roughness: 0.6 })
   for (const tie of yard.ties) {
     if (tie.type === 'knot') {
       const r = tie.r * CL
@@ -188,28 +208,52 @@ function showTies() {
       bulb.scale.set(r * 0.86, r * 0.7, r * 0.86)
       bulb.position.y = r * 0.42
       bulb.castShadow = true
-      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 0.8, 0.013, 8, 32), RAFFIA)
-      band.rotation.x = Math.PI / 2
-      band.position.y = 0.014
-      const band2 = new THREE.Mesh(new THREE.TorusGeometry(r * 0.83, 0.011, 8, 32), RAFFIA)
-      band2.rotation.x = Math.PI / 2
-      band2.position.y = 0.034
-      g.add(bulb, band, band2)
+      g.add(bulb)
+      for (const [k, y, w] of [
+        [0.8, 0.014, 0.013],
+        [0.83, 0.034, 0.011],
+      ]) {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(r * k, w, 8, 32), RAFFIA)
+        band.rotation.x = Math.PI / 2
+        band.position.y = y
+        g.add(band)
+      }
       g.position.copy(world(tie.q, top))
       tieGroup.add(g)
-    } else {
+    } else if (tie.type === 'cord') {
       const a = world(tie.a, top + 0.012)
       const b = world(tie.b, top + 0.012)
-      const len = a.distanceTo(b)
+      const across = new THREE.Vector3(b.z - a.z, 0, a.x - b.x).normalize()
       for (const off of [-0.011, 0.011]) {
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, len + 0.04, 10), RAFFIA)
-        cord.position.copy(a).lerp(b, 0.5)
-        cord.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize())
-        const sideways = new THREE.Vector3(b.z - a.z, 0, a.x - b.x).normalize().multiplyScalar(off)
-        cord.position.add(sideways)
-        cord.castShadow = true
-        tieGroup.add(cord)
+        const shift = across.clone().multiplyScalar(off)
+        tieGroup.add(rod(a.clone().add(shift), b.clone().add(shift), 0.011, RAFFIA))
       }
+    } else if (tie.type === 'stitch') {
+      // running stitches: short lengths of thread with gaps between
+      const a = world(tie.a, top + 0.006)
+      const b = world(tie.b, top + 0.006)
+      const n = Math.max(2, Math.round(a.distanceTo(b) / 0.07))
+      for (let i = 0; i < n; i++) {
+        tieGroup.add(rod(a.clone().lerp(b, (i + 0.15) / n), a.clone().lerp(b, (i + 0.85) / n), 0.011, THREAD))
+      }
+    } else {
+      const y = top + 0.003
+      const pts = tie.pts.map(onTop)
+      pts.forEach((q, i) => {
+        if (!q) return
+        const dab = new THREE.Mesh(new THREE.CircleGeometry(tie.r * CL, 20), starch)
+        dab.rotation.x = -Math.PI / 2
+        dab.position.copy(world(q, y))
+        tieGroup.add(dab)
+        const next = pts[i + 1]
+        if (!next) return
+        const a = world(q, y)
+        const b = world(next, y)
+        const strip = new THREE.Mesh(new THREE.PlaneGeometry(a.distanceTo(b), tie.r * CL * 2), starch)
+        strip.rotation.set(-Math.PI / 2, 0, -Math.atan2(b.z - a.z, b.x - a.x))
+        strip.position.copy(a).lerp(b, 0.5)
+        tieGroup.add(strip)
+      })
     }
   }
 }
@@ -253,24 +297,30 @@ function chord(poly, p, dir) {
   ]
 }
 
+function nearSegment(p, a, b) {
+  const bx = b[0] - a[0]
+  const by = b[1] - a[1]
+  const k = Math.min(1, Math.max(0, ((p[0] - a[0]) * bx + (p[1] - a[1]) * by) / (bx * bx + by * by || 1)))
+  return Math.hypot(p[0] - a[0] - bx * k, p[1] - a[1] - by * k)
+}
+
 function tieAt(p) {
   for (let i = yard.ties.length - 1; i >= 0; i--) {
     const t = yard.ties[i]
     if (t.type === 'knot') {
       if (Math.hypot(p[0] - t.q[0], p[1] - t.q[1]) < t.r) return i
-    } else {
-      const bx = t.b[0] - t.a[0]
-      const by = t.b[1] - t.a[1]
-      const k = Math.min(1, Math.max(0, ((p[0] - t.a[0]) * bx + (p[1] - t.a[1]) * by) / (bx * bx + by * by)))
-      if (Math.hypot(p[0] - t.a[0] - bx * k, p[1] - t.a[1] - by * k) < 0.03) return i
-    }
+    } else if (t.type === 'paste') {
+      const pts = t.pts.map(onTop)
+      const near = pts.some((q, k) => q && (Math.hypot(p[0] - q[0], p[1] - q[1]) < t.r + 0.01 || (pts[k + 1] && nearSegment(p, q, pts[k + 1]) < t.r + 0.01)))
+      if (near) return i
+    } else if (nearSegment(p, t.a, t.b) < 0.028) return i
   }
   return -1
 }
 
 let drag = null
 
-// Ties land on a fine grid, so the same intent gives the same cloth.
+// Resists land on a fine grid, so the same intent gives the same cloth.
 const GRID = 32
 const snap = (p) => [Math.round(p[0] * GRID) / GRID, Math.round(p[1] * GRID) / GRID]
 function snapDir(dx, dy) {
@@ -278,15 +328,17 @@ function snapDir(dx, dy) {
   return [Math.cos(a), Math.sin(a)]
 }
 const knotSize = () => (yard.tool === 'bigknot' ? 0.085 : 0.05)
+const idle = () => yard.started && !yard.busy && !yard.revealed
 
 canvas.addEventListener('pointerdown', (ev) => {
-  if (yard.busy || yard.revealed || ev.button !== 0) return
+  if (!idle() || ev.button !== 0) return
   const p = clothPoint(ev)
   if (!p || !inside(yard.poly, p)) return
   canvas.setPointerCapture(ev.pointerId)
+  ghost.visible = false
   if (yard.tool === 'fold') {
-    if (yard.dips.length) return say('The cloth is wet now. Tie, dip again, or unfold it.')
-    if (yard.ties.length) return say('Untie the cloth before you fold it again.')
+    if (yard.dips.length) return refuse('The cloth is wet now. Tie, dip again, or unfold it.')
+    if (yard.ties.some((t) => t.type !== 'paste')) return refuse('Untie the cloth before you fold it again.')
     const options = []
     for (const f of neatFolds(yard.poly)) {
       const s = side(p, f)
@@ -299,18 +351,26 @@ canvas.addEventListener('pointerdown', (ev) => {
   const old = tieAt(p)
   if (old >= 0) {
     yard.ties.splice(old, 1)
+    sound.untie()
     showTies()
     refresh()
     return
   }
-  if (yard.tool === 'cord') {
-    drag = { kind: 'cord', a: snap(p), b: p }
-    return
+  if (yard.tool === 'cord') drag = { kind: 'cord', a: snap(p), b: p }
+  else if (yard.tool === 'stitch') drag = { kind: 'stitch', a: snap(p), b: snap(p) }
+  else if (yard.tool === 'paste') {
+    const tie = { type: 'paste', pts: [topFace(yard.folds, snap(p))], r: 0.025 }
+    yard.ties.push(tie)
+    drag = { kind: 'paste', tie, last: snap(p) }
+    sound.brush()
+    showTies()
+    refresh()
+  } else {
+    yard.ties.push({ type: 'knot', q: snap(p), r: knotSize() })
+    sound.tie()
+    showTies()
+    refresh()
   }
-  yard.ties.push({ type: 'knot', q: snap(p), r: knotSize() })
-  ghost.visible = false
-  showTies()
-  refresh()
 })
 
 canvas.addEventListener('pointermove', (ev) => {
@@ -335,26 +395,43 @@ canvas.addEventListener('pointermove', (ev) => {
     yard.active = most > 0 ? { c: best.c, n: best.n, theta: Math.min(1, most) * Math.PI } : null
     dirty = true
     showGuide(yard.active ? chord(yard.poly, yard.active.c, [-yard.active.n[1], yard.active.n[0]]) : null)
-  } else {
+  } else if (drag.kind === 'cord') {
     drag.b = p
     const dx = drag.b[0] - drag.a[0]
     const dy = drag.b[1] - drag.a[1]
     showGuide(Math.hypot(dx, dy) > 0.04 ? chord(yard.poly, drag.a, snapDir(dx, dy)) : null)
+  } else if (drag.kind === 'stitch') {
+    if (inside(yard.poly, p)) drag.b = snap(p)
+    showGuide(Math.hypot(drag.b[0] - drag.a[0], drag.b[1] - drag.a[1]) > 0.03 ? [drag.a, drag.b] : null)
+  } else if (inside(yard.poly, p)) {
+    const q = snap(p)
+    if (q[0] !== drag.last[0] || q[1] !== drag.last[1]) {
+      drag.last = q
+      drag.tie.pts.push(topFace(yard.folds, q))
+      if (drag.tie.pts.length % 3 === 0) sound.brush()
+      showTies()
+    }
   }
 })
 
-// A ring under the pointer shows where a knot will go, or which tie a click removes.
+// A ring under the pointer shows where a resist will go, or which one a click removes.
 function hover(p) {
-  const on = p && !yard.busy && !yard.revealed && yard.tool !== 'fold' && inside(yard.poly, p)
-  const old = on ? tieAt(p) : -1
-  ghost.visible = !!on && (old >= 0 ? yard.ties[old].type === 'knot' : yard.tool !== 'cord')
-  canvas.style.cursor = on ? 'pointer' : yard.tool === 'fold' && p && inside(yard.poly, p) && !yard.revealed ? 'grab' : ''
+  const on = p && idle() && inside(yard.poly, p)
+  if (yard.tool === 'fold' || !on) {
+    ghost.visible = false
+    canvas.style.cursor = on ? 'grab' : ''
+    return
+  }
+  canvas.style.cursor = 'pointer'
+  const old = tieAt(p)
+  const mine = old >= 0 ? yard.ties[old] : null
+  ghost.visible = !mine || mine.type === 'knot'
   if (!ghost.visible) return
-  const q = old >= 0 ? yard.ties[old].q : snap(p)
-  const r = old >= 0 ? yard.ties[old].r : knotSize()
-  ghost.position.copy(world(q, stackHeight() + (old >= 0 ? 0.09 : 0.012)))
+  const q = mine ? mine.q : snap(p)
+  const r = mine ? mine.r : yard.tool === 'paste' ? 0.025 : yard.tool === 'knot' || yard.tool === 'bigknot' ? knotSize() : 0.012
+  ghost.position.copy(world(q, stackHeight() + (mine ? 0.09 : 0.012)))
   ghost.scale.setScalar(r * CL)
-  ghost.material.color.set(old >= 0 ? 0xff9d6e : 0xfff1c9)
+  ghost.material.color.set(mine ? 0xff9d6e : 0xfff1c9)
 }
 
 function showGuide(seg) {
@@ -369,13 +446,23 @@ async function endDrag() {
   const d = drag
   drag = null
   showGuide(null)
-  if (!d) return
+  if (!d || d.kind === 'paste') return
   if (d.kind === 'cord') {
     const dx = d.b[0] - d.a[0]
     const dy = d.b[1] - d.a[1]
     const seg = Math.hypot(dx, dy) > 0.04 ? chord(yard.poly, d.a, snapDir(dx, dy)) : null
     if (seg) {
       yard.ties.push({ type: 'cord', a: seg[0], b: seg[1], w: 0.018 })
+      sound.tie()
+      showTies()
+      refresh()
+    }
+    return
+  }
+  if (d.kind === 'stitch') {
+    if (Math.hypot(d.b[0] - d.a[0], d.b[1] - d.a[1]) > 0.03) {
+      yard.ties.push({ type: 'stitch', a: d.a, b: d.b })
+      sound.stitch()
       showTies()
       refresh()
     }
@@ -395,7 +482,8 @@ async function endDrag() {
   if (land) {
     yard.folds.push({ c: a.c, n: a.n })
     yard.poly = clip(yard.poly, a)
-    thud()
+    sound.fold()
+    showTies()
   }
   dirty = true
   yard.busy = false
@@ -419,136 +507,38 @@ function polyFromFolds() {
 }
 
 async function openFold() {
-  if (yard.busy || !yard.folds.length || yard.ties.length || yard.dips.length) return
+  if (!idle() || !yard.folds.length || yard.dips.length || yard.ties.some((t) => t.type !== 'paste')) return
   yard.busy = true
   const f = yard.folds.pop()
   yard.active = { c: f.c, n: f.n, theta: Math.PI }
+  showTies()
+  sound.unfold()
   await tween(420, (t) => {
     yard.active.theta = Math.PI * (1 - t)
     dirty = true
   })
   yard.active = null
   yard.poly = polyFromFolds()
+  showTies()
   dirty = true
   yard.busy = false
   refresh()
+}
+
+function undo() {
+  if (!idle()) return
+  if (yard.ties.length) {
+    yard.ties.pop()
+    sound.untie()
+    showTies()
+    refresh()
+  } else openFold()
 }
 
 let wet = 0
-const LIFT = 1.25 // carried above the rim
-const SUNK = LIQUID_Y * POT_SCALE - 0.55 // under the surface
 
-async function dip() {
-  if (yard.busy || yard.revealed || yard.dips.length >= MAX_DIPS) return
-  yard.busy = true
-  refresh()
-  const c = centroid(yard.poly)
-  const tx = POT.x - (c[0] - 0.5) * CL
-  const tz = POT.z - (c[1] - 0.5) * CL
-  const g = clothGroup.position
-  ghost.visible = false
-  await tween(260, (t) => (g.y = LIFT * t))
-  await tween(420, (t) => g.set(tx * t, LIFT, tz * t))
-  await tween(300, (t) => (g.y = LIFT - (LIFT - SUNK) * t), (t) => t * t)
-  splash()
-  yard.dips.push(yard.ties.map((t) => ({ ...t })))
-  repaint()
-  showTies()
-  wet = 1
-  await tween(240, () => {})
-  await tween(340, (t) => (g.y = SUNK + (LIFT - SUNK) * t))
-  await tween(420, (t) => g.set(tx * (1 - t), LIFT, tz * (1 - t)))
-  await tween(260, (t) => (g.y = LIFT * (1 - t)))
-  g.set(0, 0, 0)
-  yard.busy = false
-  refresh()
-}
-
-async function reveal() {
-  if (yard.busy || yard.revealed) return
-  yard.busy = true
-  refresh()
-  const made = dyeLevels(yard.folds, yard.dips, 64)
-  const order = ORDERS[yard.order]
-  const wanted = dyeLevels(order.folds, order.dips, 64)
-  await tween(260, (t) => tieGroup.scale.setScalar(1 - t))
-  yard.ties = []
-  showTies()
-  tieGroup.scale.setScalar(1)
-  while (yard.folds.length) {
-    const f = yard.folds.pop()
-    yard.active = { c: f.c, n: f.n, theta: Math.PI }
-    await tween(560, (t) => {
-      yard.active.theta = Math.PI * (1 - t)
-      dirty = true
-    })
-    yard.active = null
-    thud()
-  }
-  yard.poly = SQUARE
-  dirty = true
-  yard.revealed = true
-  yard.busy = false
-  const pct = Math.round(match(made, wanted) * 100)
-  const line = pct >= 90 ? 'She is delighted. Full price.' : pct >= 60 ? 'Close. She takes it for less.' : 'Not what she ordered.'
-  $('result').innerHTML = `${pct}% match<small>${line}</small>`
-  $('result').style.display = 'block'
-  if (pct >= 60) yardScene.hang(dyeCanvas)
-  refresh()
-}
-
-function fresh() {
-  if (yard.busy) return
-  Object.assign(yard, { folds: [], poly: SQUARE, active: null, ties: [], dips: [], revealed: false })
-  $('result').style.display = 'none'
-  wet = 0
-  repaint()
-  showTies()
-  dirty = true
-  refresh()
-}
-
-function setOrder(i) {
-  yard.order = i % ORDERS.length
-  const o = ORDERS[yard.order]
-  $('order-n').textContent = `Order ${yard.order + 1} of ${ORDERS.length}`
-  $('order-name').textContent = o.name
-  $('order-note').textContent = o.note
-  const c = $('order-cloth')
-  const small = document.createElement('canvas')
-  small.width = small.height = 176
-  paintCloth(small.getContext('2d'), dyeLevels(o.folds, o.dips, 176), 176)
-  c.getContext('2d').drawImage(small, 0, 0)
-  fresh()
-}
-
-// ---------- sound ----------
-
-let audio = null
-function ctx() {
-  audio ||= new (window.AudioContext || window.webkitAudioContext)()
-  if (audio.state === 'suspended') audio.resume()
-  return audio
-}
-function noiseBurst(seconds, from, to, gain) {
-  const a = ctx()
-  const buf = a.createBuffer(1, a.sampleRate * seconds, a.sampleRate)
-  const d = buf.getChannelData(0)
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2
-  const src = a.createBufferSource()
-  src.buffer = buf
-  const f = a.createBiquadFilter()
-  f.type = 'lowpass'
-  f.frequency.setValueAtTime(from, a.currentTime)
-  f.frequency.exponentialRampToValueAtTime(to, a.currentTime + seconds)
-  const g = a.createGain()
-  g.gain.value = gain
-  src.connect(f).connect(g).connect(a.destination)
-  src.start()
-}
-const thud = () => noiseBurst(0.16, 900, 140, 0.35)
 function splash() {
-  noiseBurst(0.7, 2600, 300, 0.5)
+  sound.splash()
   const t0 = performance.now()
   ripples.forEach((m, i) =>
     tweens.push({
@@ -564,43 +554,327 @@ function splash() {
   )
 }
 
-// ---------- interface ----------
+async function dip() {
+  if (!idle() || yard.dips.length >= MAX_DIPS) return
+  yard.busy = true
+  ghost.visible = false
+  refresh()
+  const c = centroid(yard.poly)
+  const tx = POT.x - (c[0] - 0.5) * CL
+  const tz = POT.z - (c[1] - 0.5) * CL
+  const g = clothGroup.position
+  await tween(260, (t) => (g.y = LIFT * t))
+  await tween(420, (t) => g.set(tx * t, LIFT, tz * t))
+  await tween(300, (t) => (g.y = LIFT - (LIFT - SUNK) * t), (t) => t * t)
+  splash()
+  yard.dips.push(yard.ties.slice())
+  repaint()
+  showTies()
+  wet = 1
+  await tween(240, () => {})
+  await tween(340, (t) => (g.y = SUNK + (LIFT - SUNK) * t))
+  await tween(420, (t) => g.set(tx * (1 - t), LIFT, tz * (1 - t)))
+  await tween(260, (t) => (g.y = LIFT * (1 - t)))
+  g.set(0, 0, 0)
+  yard.busy = false
+  refresh()
+}
 
-const $ = (id) => document.getElementById(id)
-const say = (text) => ($('hint').textContent = text)
+const wantedCache = new Map()
+function wanted(order, size) {
+  const key = (order.daily || order.name) + size
+  if (!wantedCache.has(key)) wantedCache.set(key, dyeLevels(order.folds, order.dips, size))
+  return wantedCache.get(key)
+}
+
+async function reveal() {
+  if (!idle() || (!yard.folds.length && !yard.dips.length)) return
+  yard.busy = true
+  ghost.visible = false
+  refresh()
+  const order = yard.order
+  const made = dyeLevels(yard.folds, yard.dips, 64)
+  await tween(260, (t) => tieGroup.scale.setScalar(1 - t))
+  yard.ties = []
+  showTies()
+  tieGroup.scale.setScalar(1)
+  while (yard.folds.length) {
+    const f = yard.folds.pop()
+    yard.active = { c: f.c, n: f.n, theta: Math.PI }
+    sound.unfold()
+    await tween(520, (t) => {
+      yard.active.theta = Math.PI * (1 - t)
+      dirty = true
+    })
+    yard.active = null
+  }
+  yard.poly = SQUARE
+  dirty = true
+  yard.revealed = true
+  yard.busy = false
+  const box = $('result')
+  box.style.display = 'block'
+  if (!order) {
+    box.innerHTML = '<span class="pct">On the line</span><small>Your own cloth, drying with the rest.</small>'
+    $('save').style.display = 'block'
+    yardScene.hang(dyeCanvas)
+    sound.verdict(2)
+  } else {
+    const pct = Math.round(matchAnyWay(made, wanted(order, 64)) * 100)
+    const stars = starsFor(pct)
+    const before = earned()
+    if (pct > bestOf(order)) {
+      if (order.daily) save.daily[order.daily] = pct
+      else save.best[order.name] = pct
+      keep()
+    }
+    const gain = earned() - before
+    const line = ['Not what was asked for. Nothing paid.', 'Near enough. Paid less than half.', 'Close. Most of the price.', 'Just what was asked for. Full price.'][stars]
+    box.innerHTML = `<span class="pct">${pct}%</span><span class="stars">${starText(stars)}</span><small>${line}${gain ? ` +${naira(gain)}` : ''}</small>`
+    if (stars) yardScene.hang(dyeCanvas)
+    sound.verdict(stars)
+  }
+  showOrder(false)
+  refresh()
+}
+
+function fresh() {
+  if (yard.busy) return
+  Object.assign(yard, { folds: [], poly: SQUARE, active: null, ties: [], dips: [], revealed: false })
+  $('result').style.display = 'none'
+  $('save').style.display = 'none'
+  wet = 0
+  repaint()
+  showTies()
+  dirty = true
+  yard.tool = 'fold'
+  refresh()
+}
+
+// ---------- the card, the purse and the day book ----------
+
+let creasesOn = false
+
+function drawCreases() {
+  const c = $('lines')
+  const g = c.getContext('2d')
+  const n = c.width
+  g.clearRect(0, 0, n, n)
+  if (!creasesOn || !yard.order) return
+  const img = g.createImageData(n, n)
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = creaseAt(yard.order.folds, (i + 0.5) / n, (j + 0.5) / n, 0.006)
+      if (k < 0 || (i + j) % 6 > 3) continue
+      const o = (j * n + i) * 4
+      img.data[o] = 255
+      img.data[o + 1] = 214 - k * 26
+      img.data[o + 2] = 140 - k * 30
+      img.data[o + 3] = 255
+    }
+  }
+  g.putImageData(img, 0, 0)
+}
+
+function showOrder(redraw = true) {
+  const o = yard.order
+  for (const b of document.querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === yard.mode)
+  $('want').style.display = o ? '' : 'none'
+  $('creases').style.display = o ? '' : 'none'
+  if (!o) {
+    $('count').textContent = 'Your own cloth'
+    $('name').textContent = 'Free dyeing'
+    $('who').textContent = 'No order to fill'
+    $('note').textContent = 'Every tool is out. Make what you like, and it goes on the line.'
+    $('price').textContent = ''
+  } else {
+    $('count').textContent = o.daily ? 'Cloth of the day' : `Order ${yard.index + 1} of ${ORDERS.length}`
+    $('name').textContent = o.daily ? 'Match this cloth' : o.name
+    $('who').textContent = o.customer
+    $('note').textContent = o.note
+    const best = bestOf(o)
+    $('price').innerHTML = best ? `Best <b>${best}%</b> ${starText(starsFor(best))}` : `Pays <b>${naira(o.price)}</b>`
+    if (redraw) {
+      paintCloth($('target').getContext('2d'), wanted(o, 194), 194)
+      drawCreases()
+    }
+  }
+  $('creases').textContent = creasesOn ? 'Hide folds' : 'Show folds'
+  $('earned').textContent = naira(earned())
+}
+
+function setOrder(i) {
+  yard.mode = 'orders'
+  yard.index = i
+  yard.order = ORDERS[i]
+  showOrder()
+  fresh()
+}
+
+function setMode(mode) {
+  if (yard.busy) return
+  if (mode === 'orders') return setOrder(yard.index)
+  yard.mode = mode
+  yard.order = mode === 'daily' ? dailyOrder() : null
+  showOrder()
+  fresh()
+}
+
+function openBook(open) {
+  $('book').classList.toggle('open', open)
+  if (!open) return
+  const pages = $('pages')
+  pages.textContent = ''
+  ORDERS.forEach((o, i) => {
+    const b = document.createElement('button')
+    const free = unlocked(i)
+    b.className = 'page' + (free ? '' : ' locked') + (yard.mode === 'orders' && i === yard.index ? ' here' : '')
+    b.disabled = !free
+    const c = document.createElement('canvas')
+    c.width = c.height = 112
+    paintCloth(c.getContext('2d'), wanted(o, 112), 112)
+    const name = document.createElement('span')
+    name.textContent = free ? o.name : 'Not yet'
+    const stars = document.createElement('i')
+    stars.textContent = free ? starText(starsFor(bestOf(o))) : naira(o.price)
+    b.append(c, name, stars)
+    b.addEventListener('click', () => {
+      sound.click()
+      openBook(false)
+      setOrder(i)
+    })
+    pages.append(b)
+  })
+}
+
+let hintTimer = 0
+function refuse(text) {
+  sound.nope()
+  $('hint').textContent = text
+  clearTimeout(hintTimer)
+  hintTimer = setTimeout(refresh, 2600)
+}
+
+const TOOL_HINT = {
+  knot: 'Click the cloth to tie a pebble into it. Click a knot to untie it.',
+  bigknot: 'Click the cloth to tie a big knot. Click a knot to untie it.',
+  cord: 'Drag along the cloth to bind a cord right across it.',
+  stitch: 'Drag from point to point to sew a line.',
+  paste: 'Drag to brush starch paste on the face you can see.',
+}
 
 function refresh() {
-  const { folds, ties, dips, busy, revealed } = yard
+  const { folds, ties, dips, busy, revealed, order } = yard
+  const allowed = order ? order.tools : TOOLS.length
   for (const b of document.querySelectorAll('[data-tool]')) {
+    const k = TOOLS.indexOf(b.dataset.tool)
+    b.style.display = k < allowed ? '' : 'none'
     b.classList.toggle('on', b.dataset.tool === yard.tool)
     b.disabled = revealed
   }
-  $('open').disabled = busy || revealed || !folds.length || ties.length > 0 || dips.length > 0
+  const tied = ties.some((t) => t.type !== 'paste')
+  $('undo').disabled = busy || revealed || (!ties.length && (!folds.length || dips.length > 0))
   $('dip').disabled = busy || revealed || dips.length >= MAX_DIPS
-  $('dip').textContent = dips.length ? `Dip again (${dips.length})` : 'Dip'
+  $('dip').firstChild.textContent = dips.length ? `Dip again (${dips.length})` : 'Dip'
   $('reveal').disabled = busy || revealed || (!folds.length && !dips.length)
   $('again').disabled = busy
-  $('next').style.display = revealed ? '' : 'none'
+  const more = yard.mode === 'orders' && yard.index + 1 < ORDERS.length && unlocked(yard.index + 1)
+  $('next').style.display = revealed && more ? '' : 'none'
   if (busy) return
-  if (revealed) say('Your cloth. Try the order again, or take the next one.')
-  else if (!folds.length && !dips.length && !ties.length) say('Drag one side of the cloth across to fold it.')
-  else if (!dips.length && !ties.length) say('Fold again, or pick Knot and click the cloth to tie it.')
-  else if (!dips.length) say('Dip it in the indigo. Whatever is tied stays white.')
-  else if (dips.length < FULL_DIPS) say(`Dip ${dips.length} of ${FULL_DIPS}. More dips, deeper blue. Untie a knot now and it comes out pale.`)
-  else say('Deep indigo. Unfold it and see what you made.')
+  clearTimeout(hintTimer)
+  const hint = $('hint')
+  if (revealed) hint.textContent = order ? 'Your cloth. Try again with a new cloth, or take the next order.' : 'Your cloth. Start another whenever you like.'
+  else if (dips.length >= FULL_DIPS) hint.textContent = 'Deep indigo. Unfold it and see what you made.'
+  else if (dips.length) hint.textContent = `Dip ${dips.length} of ${FULL_DIPS}. More dips, deeper blue. Whatever you untie now comes out pale.`
+  else if (yard.tool !== 'fold') hint.textContent = TOOL_HINT[yard.tool]
+  else if (tied) hint.textContent = 'Dip it in the indigo. Whatever is tied stays white.'
+  else if (folds.length) hint.textContent = 'Fold again, or pick a knot and tie the cloth.'
+  else hint.textContent = 'Drag one side of the cloth across to fold it.'
 }
 
-for (const b of document.querySelectorAll('[data-tool]')) {
+function pickTool(tool) {
+  const allowed = yard.order ? yard.order.tools : TOOLS.length
+  if (yard.revealed || TOOLS.indexOf(tool) >= allowed) return
+  yard.tool = tool
+  sound.click()
+  refresh()
+}
+
+for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => pickTool(b.dataset.tool))
+for (const b of document.querySelectorAll('[data-mode]')) {
   b.addEventListener('click', () => {
-    yard.tool = b.dataset.tool
-    refresh()
+    sound.click()
+    setMode(b.dataset.mode)
   })
 }
-$('open').addEventListener('click', openFold)
+$('undo').addEventListener('click', undo)
 $('dip').addEventListener('click', dip)
 $('reveal').addEventListener('click', reveal)
 $('again').addEventListener('click', fresh)
-$('next').addEventListener('click', () => setOrder(yard.order + 1))
+$('next').addEventListener('click', () => setOrder(yard.index + 1))
+$('open-book').addEventListener('click', () => openBook(true))
+$('close-book').addEventListener('click', () => openBook(false))
+$('book').addEventListener('click', (ev) => ev.target === $('book') && openBook(false))
+$('creases').addEventListener('click', () => {
+  creasesOn = !creasesOn
+  drawCreases()
+  showOrder(false)
+})
+$('save').addEventListener('click', () => {
+  dyeCanvas.toBlob((blob) => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'indigo-yard-cloth.png'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  })
+})
+
+function setMute(on) {
+  save.muted = on
+  keep()
+  sound.setMuted(on)
+  $('mute').textContent = on ? 'Sound off' : 'Sound on'
+}
+$('mute').addEventListener('click', () => setMute(!save.muted))
+
+let viewT = 0 // 0 at the gate, 1 at the mat
+$('begin').addEventListener('click', () => {
+  yard.started = true
+  document.body.classList.remove('titled')
+  $('title').classList.add('gone')
+  sound.setMuted(save.muted)
+  sound.air()
+  sound.verdict(3)
+  tween(1500, (t) => {
+    viewT = t
+    place()
+  })
+  refresh()
+})
+
+window.addEventListener('keydown', (ev) => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+  const k = ev.key.toLowerCase()
+  if (!yard.started) {
+    if (k === 'enter' || k === ' ') $('begin').click()
+    return
+  }
+  if ($('book').classList.contains('open')) {
+    if (k === 'escape' || k === 'b') openBook(false)
+    return
+  }
+  if (k >= '1' && k <= '6') pickTool(TOOLS[k - 1])
+  else if (k === 'd') dip()
+  else if (k === 'u' || k === 'enter') reveal()
+  else if (k === 'z') undo()
+  else if (k === 'n') fresh()
+  else if (k === 'b') openBook(true)
+  else if (k === 'm') setMute(!save.muted)
+  else if (k === 'arrowright' && $('next').style.display !== 'none') setOrder(yard.index + 1)
+})
+
+// ---------- camera ----------
 
 // Everything the player works with: the mat and the vat.
 const WORK = []
@@ -611,6 +885,20 @@ for (let a = 0; a < 8; a++) {
   WORK.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, 0.95 * POT_SCALE, z))
 }
 
+let workDist = 8
+
+function aim(dist, pitch) {
+  camera.position.set(LOOK.x, LOOK.y + dist * Math.sin(pitch), LOOK.z + dist * Math.cos(pitch))
+  camera.lookAt(LOOK)
+  camera.updateMatrixWorld()
+}
+
+// From the gate, a wider and lower look at the yard; at the mat, the working view.
+function place() {
+  const k = smooth(viewT)
+  aim(workDist * (1.32 - 0.32 * k), PITCH - (1 - k) * 0.16)
+}
+
 function fit() {
   const w = window.innerWidth
   const h = window.innerHeight
@@ -618,21 +906,21 @@ function fit() {
   camera.aspect = w / h
   camera.updateProjectionMatrix()
   // pull the camera back until the mat and the vat sit clear of the interface
+  const card = $('card').getBoundingClientRect()
   const floor = -1 + (2 * 150) / h
   const v = new THREE.Vector3()
-  for (let dist = 5; dist < 30; dist += 0.15) {
-    camera.position.set(LOOK.x, LOOK.y + dist * Math.sin(PITCH), LOOK.z + dist * Math.cos(PITCH))
-    camera.lookAt(LOOK)
-    camera.updateMatrixWorld()
+  for (workDist = 5; workDist < 30; workDist += 0.15) {
+    aim(workDist, PITCH)
     const clear = WORK.every((p) => {
       v.copy(p).project(camera)
       const px = ((v.x + 1) / 2) * w
       const py = ((1 - v.y) / 2) * h
-      const underCard = px < 262 && py < 400
+      const underCard = px < card.right + 24 && py < card.bottom + 24
       return Math.abs(v.x) < 0.95 && v.y > floor && v.y < 0.9 && !underCard
     })
     if (clear) break
   }
+  place()
 }
 window.addEventListener('resize', fit)
 
@@ -660,29 +948,24 @@ function frame(now) {
 
 // cloths already on the line when the day starts
 {
-  const Q = { c: [0.25, 0.5], n: [1, 0] }
-  const E = { c: [0.125, 0.5], n: [1, 0] }
-  const R = { c: [0.5, 0.25], n: [0, 1] }
-  const dot = { type: 'knot', q: [0.125, 0.125], r: 0.05 }
-  const halo = { type: 'knot', q: [0.125, 0.125], r: 0.1 }
-  const bandA = { type: 'cord', a: [0, 0.16], b: [1, 0.16], w: 0.02 }
-  const bandB = { type: 'cord', a: [0, 0.36], b: [1, 0.36], w: 0.03 }
-  const bead = { type: 'knot', q: [0.0625, 0.27], r: 0.035 }
-  const early = [
-    [4, [H, V, Q, R], [[halo], [halo], [dot], [dot]]],
-    [5, [H, Q, E, V], [[bandA, bandB, bead], [bandA, bandB, bead], [bandB], [bandB]]],
-    [6, ORDERS[2].folds, ORDERS[2].dips],
-  ]
   const c = document.createElement('canvas')
   c.width = c.height = 256
-  for (const [slot, folds, dips] of early) {
-    paintCloth(c.getContext('2d'), dyeLevels(folds, dips, 256), 256)
+  ;[
+    [4, ORDERS[1]],
+    [5, ORDERS[8]],
+    [6, ORDERS[2]],
+  ].forEach(([slot, o]) => {
+    paintCloth(c.getContext('2d'), dyeLevels(o.folds, o.dips, 256), 256)
     yardScene.hang(c, slot)
-  }
+  })
 }
 
+$('mute').textContent = save.muted ? 'Sound off' : 'Sound on'
+// start at the first order that is not yet filled
+let start = ORDERS.findIndex((o, i) => unlocked(i) && bestOf(o) < 60)
+if (start < 0) start = 0
+setOrder(start)
 fit()
-setOrder(0)
 requestAnimationFrame(frame)
 
 if (import.meta.env.DEV) window.yard = yard
