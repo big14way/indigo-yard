@@ -39,3 +39,13 @@ export async function takings() {
     return null
   }
 }
+
+// Mark an achievement as earned on the page. True once the page has it.
+export async function unlock(id) {
+  if (!linked) return false
+  try {
+    return !!(await og.achievements.unlock(id)).ok
+  } catch {
+    return false
+  }
+}

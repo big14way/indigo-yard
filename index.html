@@ -66,6 +66,17 @@
         background: rgba(15, 20, 52, 0.74); font-size: 14px; pointer-events: none; white-space: nowrap;
       }
 
+      #toast {
+        position: fixed; left: 50%; top: 18px; transform: translate(-50%, -140%); padding: 9px 18px; border-radius: 14px; text-align: center;
+        background: rgba(15, 20, 52, 0.9); border: 1px solid var(--raffia); pointer-events: none; transition: transform 0.45s; max-width: 80vw;
+      }
+      #toast.show { transform: translate(-50%, 0); }
+      #toast b { display: block; color: var(--raffia); font-size: 15px; }
+      #toast span { font-size: 13px; color: var(--soft); }
+      #feats { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 6px; }
+      .feat { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--soft); opacity: 0.55; }
+      .feat.got { color: var(--raffia); border-color: var(--raffia); opacity: 1; }
+
       /* day book */
       .veil { position: fixed; inset: 0; display: none; place-items: center; background: rgba(10, 8, 20, 0.55); backdrop-filter: blur(3px); }
       .veil.open { display: grid; }
@@ -127,6 +138,7 @@
     </div>
 
     <div id="hint"></div>
+    <div id="toast"></div>
 
     <div id="bar" class="panel">
       <div class="group" id="tools">
@@ -153,6 +165,7 @@
           <button id="close-book">Close</button>
         </header>
         <div id="pages"></div>
+        <div id="feats"></div>
         <div id="takings"></div>
       </div>
     </div>

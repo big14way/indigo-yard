@@ -8,7 +8,10 @@
     "command": "npm run build",
     "output": "dist"
   },
-  "controls": ["mouse", "keyboard"],
+  "controls": [
+    "mouse",
+    "keyboard"
+  ],
   "players": "single",
   "requires": {
     "renderer": "webgl2",
@@ -21,6 +24,58 @@
       "label": "Naira earned",
       "min": 0,
       "max": 20000000
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first_cloth",
+      "title": "First cloth",
+      "description": "Fill your first order."
+    },
+    {
+      "id": "full_price",
+      "title": "Full price",
+      "description": "Make a cloth just as it was asked for."
+    },
+    {
+      "id": "pale_and_deep",
+      "title": "Pale and deep",
+      "description": "Get full price for a cloth with two shades of blue."
+    },
+    {
+      "id": "needlework",
+      "title": "Needlework",
+      "description": "Get full price for a stitched cloth."
+    },
+    {
+      "id": "starch",
+      "title": "Starch and brush",
+      "description": "Get full price for a cloth marked with paste."
+    },
+    {
+      "id": "day_book",
+      "title": "Day book filled",
+      "description": "Fill all thirteen orders."
+    },
+    {
+      "id": "every_one_right",
+      "title": "Every one right",
+      "description": "Get full price for all thirteen orders."
+    },
+    {
+      "id": "word_gets_round",
+      "title": "Word gets round",
+      "description": "Serve five walk-in customers."
+    },
+    {
+      "id": "cloth_of_the_day",
+      "title": "Cloth of the day",
+      "description": "Match the cloth of the day at full price."
+    },
+    {
+      "id": "own_hand",
+      "title": "Your own hand",
+      "description": "Hang a cloth of your own design on the line."
     }
   ],
   "sdk": "^0.5"

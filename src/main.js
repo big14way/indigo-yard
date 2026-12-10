@@ -5,6 +5,7 @@ import { ORDERS, TOOLS, dailyOrder, orderAt, priceOf } from './orders.js'
 import { buildYard } from './yard.js'
 import * as sound from './sound.js'
 import * as platform from './platform.js'
+import { FEATS, earnedFeats } from './feats.js'
 
 const CL = 1.6 // cloth edge, world units
 const SEG = 96 // cloth mesh squares per side
@@ -26,7 +27,7 @@ const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n)
 // ---------- what the player has earned, kept in the browser ----------
 
 const KEY = 'indigo-yard-1'
-const save = { best: {}, daily: {}, muted: false, line: [] }
+const save = { best: {}, daily: {}, muted: false, line: [], feats: {}, own: false }
 try {
   Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {})
 } catch {}
@@ -34,6 +35,41 @@ function keep() {
   try {
     localStorage.setItem(KEY, JSON.stringify(save))
   } catch {}
+}
+
+// Feats: shown once in the yard when earned, and passed to the page the game is on.
+const toasts = []
+function toast(title, text) {
+  toasts.push([title, text])
+  if (toasts.length === 1) nextToast()
+}
+function nextToast() {
+  const box = $('toast')
+  if (!toasts.length) return
+  const [title, text] = toasts[0]
+  box.replaceChildren(Object.assign(document.createElement('b'), { textContent: title }), Object.assign(document.createElement('span'), { textContent: text }))
+  box.classList.add('show')
+  setTimeout(() => box.classList.remove('show'), 3600)
+  setTimeout(() => {
+    toasts.shift()
+    nextToast()
+  }, 4100)
+}
+function feats(quiet = false) {
+  if (!save.feats || typeof save.feats !== 'object') save.feats = {}
+  for (const id of earnedFeats(save)) {
+    if (!save.feats[id]) {
+      save.feats[id] = 1
+      const f = FEATS.find((x) => x.id === id)
+      if (!quiet) toast(f.title, f.description)
+    }
+    if (save.feats[id] === 1) platform.unlock(id).then((ok) => {
+      if (!ok) return
+      save.feats[id] = 2
+      keep()
+    })
+  }
+  keep()
 }
 
 // The player's cloths stay on the line between visits, as small pictures.
@@ -728,6 +764,8 @@ async function reveal() {
     box.innerHTML = '<span class="pct">On the line</span><small>Your own cloth, drying with the rest.</small>'
     $('save').style.display = 'block'
     hangOut()
+    save.own = true
+    feats()
     sound.verdict(2)
   } else {
     const verdict = judge(made, wanted(order, 64))
@@ -751,6 +789,7 @@ async function reveal() {
       box.append(tip)
     }
     if (stars) hangOut()
+    feats()
     sound.verdict(stars)
   }
   showOrder(false)
@@ -886,6 +925,15 @@ function openBook(open) {
       setOrder(i)
     })
     pages.append(b)
+  }
+  const marks = $('feats')
+  marks.textContent = ''
+  for (const f of FEATS) {
+    const chip = document.createElement('span')
+    chip.className = 'feat' + (save.feats && save.feats[f.id] ? ' got' : '')
+    chip.textContent = f.title
+    chip.title = f.description
+    marks.append(chip)
   }
   const list = $('takings')
   list.textContent = ''
@@ -1239,7 +1287,7 @@ platform.start({
     hostMuted = on
     sound.setMuted(save.muted || hostMuted || paused)
   },
-})
+}).then(() => feats(true)) // anything earned before the page was reached goes up now
 
 if (import.meta.env.DEV) {
   // where a point of the packet is on screen, for driving the game from tests

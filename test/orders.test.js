@@ -1,8 +1,10 @@
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { SQUARE, chord, clip, foldPoint } from '../src/fold.js'
 import { dyeLevels, judge, match, matchAnyWay } from '../src/dye.js'
 import { ORDERS, dailyOrder, orderAt, priceOf, walkIn } from '../src/orders.js'
+import { FEATS, earnedFeats } from '../src/feats.js'
 
 const light = (lv) => lv.reduce((sum, v) => sum + (1 - v), 0) / lv.length
 
@@ -114,4 +116,22 @@ test('walk-in customers keep coming with cloths that have a pattern', () => {
       }
     }
   }
+})
+
+test('feats match the manifest and are earned at the right moments', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../opengame.json', import.meta.url), 'utf8'))
+  assert.deepEqual(manifest.achievements, FEATS.map(({ id, title, description }) => ({ id, title, description })))
+  const save = { best: {}, daily: {}, own: false }
+  assert.deepEqual(earnedFeats(save), [])
+  save.best['Four moons'] = 70
+  assert.deepEqual(earnedFeats(save), ['first_cloth'])
+  save.best['Ringed moons'] = 95
+  save.best['Bird tracks'] = 90
+  save.best['One frame'] = 100
+  assert.deepEqual(earnedFeats(save), ['first_cloth', 'full_price', 'pale_and_deep', 'needlework', 'starch'])
+  for (const o of ORDERS) save.best[o.name] = 100
+  for (let n = 1; n <= 5; n++) save.best[`Walk-in ${n}`] = 60
+  save.daily['2026-12-11'] = 92
+  save.own = true
+  assert.equal(earnedFeats(save).length, FEATS.length)
 })
