@@ -374,8 +374,9 @@ canvas.addEventListener('pointerdown', (ev) => {
     drag = { kind: 'fold', p0: p, options }
     return
   }
+  // a click on a resist takes it off; the brush paints over paste instead
   const old = tieAt(p)
-  if (old >= 0) {
+  if (old >= 0 && !(yard.tool === 'paste' && yard.ties[old].type === 'paste')) {
     yard.ties.splice(old, 1)
     sound.untie()
     showTies()
@@ -829,7 +830,7 @@ const TOOL_HINT = {
   bigknot: 'Click the cloth to tie a big knot. Click a knot to untie it.',
   cord: 'Drag along the cloth to bind a cord right across it.',
   stitch: 'Drag from point to point to sew a line.',
-  paste: 'Drag to brush starch paste on the face you can see.',
+  paste: 'Drag to brush starch paste on the face you can see. Undo takes a stroke off.',
 }
 
 function refresh() {
