@@ -25,25 +25,44 @@ function noise(x, y) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 }
 
-// 0 where a tie blocks the dye, 1 where the cloth is open to it.
-function openness(tie, x, y, wobble) {
-  if (tie.type === 'knot') {
-    const d = Math.hypot(x - tie.q[0], y - tie.q[1]) + wobble
-    return Math.min(1, Math.max(0, (d - tie.r) / 0.012))
+function toSegment(x, y, ax, ay, bx, by) {
+  const ex = bx - ax
+  const ey = by - ay
+  const t = Math.min(1, Math.max(0, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1)))
+  return Math.hypot(x - ax - ex * t, y - ay - ey * t)
+}
+
+// 0 where a resist blocks the dye, 1 where the cloth is open to it.
+//   knot   a pebble tied into the cloth: a disc through every layer
+//   cord   raffia bound round the whole packet: a band through every layer
+//   stitch a sewn line pulled tight: a thin line through every layer
+//   paste  cassava starch brushed on one face: it stays where it was painted on
+//          the cloth (u, v) and shields only that spot, whatever is folded over it
+function openness(tie, x, y, u, v, wobble) {
+  switch (tie.type) {
+    case 'knot':
+      return Math.min(1, Math.max(0, (Math.hypot(x - tie.q[0], y - tie.q[1]) + wobble - tie.r) / 0.012))
+    case 'cord':
+      return Math.min(1, Math.max(0, (toSegment(x, y, tie.a[0], tie.a[1], tie.b[0], tie.b[1]) + wobble - tie.w) / 0.008))
+    case 'stitch':
+      return Math.min(1, Math.max(0, (toSegment(x, y, tie.a[0], tie.a[1], tie.b[0], tie.b[1]) + wobble * 0.5 - 0.009) / 0.006))
+    case 'paste': {
+      const pts = tie.pts
+      let d = Math.hypot(u - pts[0][0], v - pts[0][1])
+      for (let i = 1; i < pts.length; i++) d = Math.min(d, toSegment(u, v, pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]))
+      return Math.min(1, Math.max(0, (d + wobble * 0.4 - tie.r) / 0.006))
+    }
   }
-  const ax = tie.a[0]
-  const ay = tie.a[1]
-  const bx = tie.b[0] - ax
-  const by = tie.b[1] - ay
-  const t = Math.min(1, Math.max(0, ((x - ax) * bx + (y - ay) * by) / (bx * bx + by * by || 1)))
-  const d = Math.hypot(x - ax - bx * t, y - ay - by * t) + wobble
-  return Math.min(1, Math.max(0, (d - tie.w) / 0.008))
+  return 1
 }
 
 // Dye taken up by every point of the cloth, 0 (white) to 1 (deepest blue).
-// dips: one entry per dip, each the list of ties that were on at that moment.
+// dips: one entry per dip, each the list of resists that were on at that moment.
 export function dyeLevels(folds, dips, size) {
   const levels = new Float32Array(size * size)
+  const all = [...new Set(dips.flat())]
+  const where = dips.map((ties) => ties.map((t) => all.indexOf(t)))
+  const open = new Float32Array(all.length)
   const p = {}
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
@@ -51,14 +70,12 @@ export function dyeLevels(folds, dips, size) {
       const v = (j + 0.5) / size
       foldPoint(folds, u, v, p)
       const wobble = (noise(u * 18, v * 18) - 0.5) * 0.02 + (noise(u * 61, v * 61) - 0.5) * 0.008
+      for (let k = 0; k < all.length; k++) open[k] = openness(all[k], p.x, p.y, u, v, wobble)
       let dye = 0
-      for (const ties of dips) {
-        let open = 1
-        for (const tie of ties) {
-          open *= openness(tie, p.x, p.y, wobble)
-          if (open === 0) break
-        }
-        dye += open
+      for (const ties of where) {
+        let o = 1
+        for (const k of ties) o *= open[k]
+        dye += o
       }
       levels[j * size + i] = Math.min(1, dye / FULL_DIPS)
     }
@@ -114,13 +131,23 @@ function spread(a, size, r) {
   return out
 }
 
+// How much of the cloth sits at each shade short of the deepest blue.
+function shades(levels) {
+  const share = new Float32Array(FULL_DIPS)
+  for (let i = 0; i < levels.length; i++) {
+    const step = Math.round(levels[i] * FULL_DIPS)
+    if (step < FULL_DIPS) share[step] += 1 / levels.length
+  }
+  return share
+}
+
 // How close two cloths are, 0 to 1. It compares where each stayed light, and
 // how light. A mark within about a finger's width of where it should be counts.
 export function match(made, wanted) {
   const size = Math.round(Math.sqrt(made.length))
   const a = made.map((v) => 1 - v)
   const b = wanted.map((v) => 1 - v)
-  const r = Math.max(1, Math.round(size * 0.045))
+  const r = Math.max(1, Math.round(size * 0.035))
   const nearA = spread(a, size, r)
   const nearB = spread(b, size, r)
   let sumA = 0
@@ -138,7 +165,15 @@ export function match(made, wanted) {
   const right = keptA / sumA
   const found = keptB / sumB
   if (right + found === 0) return 0
-  // the same marks at the wrong size lose a little
-  const size_ = Math.sqrt(Math.min(sumA, sumB) / Math.max(sumA, sumB))
-  return ((2 * right * found) / (right + found)) * (0.6 + 0.4 * size_)
+  // the right marks in the wrong shade or size lose up to half
+  const shadesA = shades(made)
+  const shadesB = shades(wanted)
+  let apart = 0
+  let total = 0
+  for (let i = 0; i < FULL_DIPS; i++) {
+    apart += Math.abs(shadesA[i] - shadesB[i])
+    total += shadesA[i] + shadesB[i]
+  }
+  const tone = total ? 1 - apart / total : 1
+  return ((2 * right * found) / (right + found)) * (0.5 + 0.5 * tone)
 }
