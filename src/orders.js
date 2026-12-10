@@ -2,7 +2,7 @@
 // Every order is a recipe, so the cloth shown to the player is one the
 // yard can really make.
 
-import { SQUARE, clip, inside, neatFolds } from './fold.js'
+import { SQUARE, chord, clip, inside, neatFolds } from './fold.js'
 
 const S = Math.SQRT1_2
 const H = { c: [0.5, 0.5], n: [1, 0] } // in half, side to side
@@ -109,9 +109,9 @@ export function today() {
   return new Date().toISOString().slice(0, 10)
 }
 
-// The cloth of the day: a few folds and resists picked from the date.
-export function dailyOrder(date = today()) {
-  const rnd = seeded('indigo-yard ' + date)
+// A cloth made up from a seed: a few folds, then resists on the packet.
+function invent(seedText) {
+  const rnd = seeded(seedText)
   const pick = (list) => list[Math.floor(rnd() * list.length)]
   let poly = SQUARE
   const folds = []
@@ -136,7 +136,11 @@ export function dailyOrder(date = today()) {
   const leave = []
   const first = spot(0.04)
   stay.push(rnd() < 0.5 ? knot(first[0], first[1], 0.085) : knot(first[0], first[1]))
-  if (rnd() < 0.6) {
+  const kind = rnd()
+  if (kind < 0.35) {
+    const seg = chord(poly, spot(0.02), pick([[1, 0], [0, 1], [S, S], [S, -S]]))
+    if (seg && Math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1]) > 0.1) stay.push(cord(seg[0][0], seg[0][1], seg[1][0], seg[1][1]))
+  } else if (kind < 0.75) {
     const a = spot(0.02)
     const b = spot(0.02)
     if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.08) stay.push(stitch(a[0], a[1], b[0], b[1]))
@@ -147,15 +151,50 @@ export function dailyOrder(date = today()) {
     const third = spot(0.02)
     leave.push(knot(third[0], third[1], 0.035))
   }
-  const dips = [[...stay, ...leave], [...stay, ...leave], stay, stay]
+  const resists = stay.length + leave.length
+  return {
+    folds,
+    dips: [[...stay, ...leave], [...stay, ...leave], stay, stay],
+    recipe: `${folds.length} folds and ${resists} resists${leave.length ? ', some untied after two dips' : ''}.`,
+  }
+}
+
+// The cloth of the day: the same for everyone on a date.
+export function dailyOrder(date = today()) {
+  const made = invent('indigo-yard ' + date)
   return {
     name: 'Cloth of the day',
     customer: date,
     price: 15000,
     tools: 5,
-    note: `${folds.length} folds. ${stay.length + leave.length} resists${leave.length ? ', some untied after two dips' : ''}. The same cloth for everyone today.`,
-    folds,
-    dips,
+    note: `${made.recipe} The same cloth for everyone today.`,
+    folds: made.folds,
+    dips: made.dips,
     daily: date,
   }
+}
+
+// Passers-by who come once the day book is filled. They never run out.
+const walkInPrice = (n) => 15000 + 500 * Math.min(n, 30)
+export function walkIn(n) {
+  const made = invent('walk-in ' + n)
+  return {
+    name: `Walk-in ${n}`,
+    customer: 'A passer-by, with a cloth she saw',
+    price: walkInPrice(n),
+    tools: 5,
+    note: `No recipe this time. ${made.recipe}`,
+    folds: made.folds,
+    dips: made.dips,
+    walkIn: n,
+  }
+}
+
+export const orderAt = (i) => (i < ORDERS.length ? ORDERS[i] : walkIn(i - ORDERS.length + 1))
+
+export function priceOf(name) {
+  const listed = ORDERS.find((o) => o.name === name)
+  if (listed) return listed.price
+  const n = /^Walk-in (\d+)$/.exec(name)
+  return n ? walkInPrice(+n[1]) : 0
 }

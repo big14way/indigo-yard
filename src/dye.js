@@ -59,12 +59,16 @@ function openness(tie, x, y, u, v, wobble) {
 // Dye taken up by every point of the cloth, 0 (white) to 1 (deepest blue).
 // dips: one entry per dip, each the list of resists that were on at that moment.
 export function dyeLevels(folds, dips, size) {
-  const levels = new Float32Array(size * size)
+  return dyeRows(folds, dips, size, new Float32Array(size * size), 0, size)
+}
+
+// The same, for some rows only, so a large cloth can be worked out a slice at a time.
+export function dyeRows(folds, dips, size, levels, from, to) {
   const all = [...new Set(dips.flat())]
   const where = dips.map((ties) => ties.map((t) => all.indexOf(t)))
   const open = new Float32Array(all.length)
   const p = {}
-  for (let j = 0; j < size; j++) {
+  for (let j = from; j < to; j++) {
     for (let i = 0; i < size; i++) {
       const u = (i + 0.5) / size
       const v = (j + 0.5) / size

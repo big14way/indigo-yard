@@ -15,7 +15,7 @@ It is being built for OpenGame Game Jam #1 (entries close 18 December 2026).
 3. **Dip** in the vat. Four dips give the deepest blue. Untie something between dips and that spot comes out pale blue, not white.
 4. **Unfold**. The cloth opens fold by fold and is compared with the order. A cloth turned or flipped counts as the same cloth.
 
-There are thirteen orders that introduce the tools one at a time, a cloth of the day that is the same for everyone on a given date, and a free mode with every tool out. Finished cloths hang on the drying line. Progress is kept in the browser.
+There are thirteen orders that introduce the tools one at a time, then walk-in customers who never run out and give no recipe, a cloth of the day that is the same for everyone on a given date, and a free mode with every tool out. Finished cloths hang on the drying line. Progress is kept in the browser.
 
 Keys: `1` to `6` pick a tool, `D` dip, `U` unfold, `Z` undo, `N` new cloth, `B` day book, `M` sound.
 

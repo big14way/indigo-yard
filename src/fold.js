@@ -133,3 +133,28 @@ export function creaseAt(folds, u, v, width) {
 export function topFace(folds, p) {
   return folds.length ? reflect(p, folds[folds.length - 1]) : p
 }
+
+// The stretch of a line that lies on the packet.
+export function chord(poly, p, dir) {
+  let lo = Infinity
+  let hi = -Infinity
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % poly.length]
+    const ex = b[0] - a[0]
+    const ey = b[1] - a[1]
+    const den = dir[0] * ey - dir[1] * ex
+    if (Math.abs(den) < 1e-9) continue
+    const t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / den
+    const s = ((a[0] - p[0]) * dir[1] - (a[1] - p[1]) * dir[0]) / den
+    if (s >= -1e-6 && s <= 1 + 1e-6) {
+      lo = Math.min(lo, t)
+      hi = Math.max(hi, t)
+    }
+  }
+  if (!(hi > lo)) return null
+  return [
+    [p[0] + dir[0] * lo, p[1] + dir[1] * lo],
+    [p[0] + dir[0] * hi, p[1] + dir[1] * hi],
+  ]
+}

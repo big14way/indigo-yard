@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { SQUARE, centroid, clip, creaseAt, foldPoint, inside, neatFolds, side, topFace } from './fold.js'
-import { FULL_DIPS, dyeLevels, matchAnyWay, paintCloth } from './dye.js'
-import { ORDERS, TOOLS, dailyOrder } from './orders.js'
+import { SQUARE, centroid, chord, clip, creaseAt, foldPoint, inside, neatFolds, side, topFace } from './fold.js'
+import { FULL_DIPS, dyeLevels, dyeRows, matchAnyWay, paintCloth } from './dye.js'
+import { ORDERS, TOOLS, dailyOrder, orderAt, priceOf } from './orders.js'
 import { buildYard } from './yard.js'
 import * as sound from './sound.js'
 import * as platform from './platform.js'
@@ -36,10 +36,10 @@ function keep() {
   } catch {}
 }
 const bestOf = (order) => (order.daily ? save.daily[order.daily] : save.best[order.name]) || 0
-const unlocked = (i) => i === 0 || bestOf(ORDERS[i - 1]) >= 60
+const unlocked = (i) => i === 0 || bestOf(orderAt(i - 1)) >= 60
 function earned() {
   let sum = 0
-  for (const o of ORDERS) sum += payFor(o.price, bestOf(o))
+  for (const [name, pct] of Object.entries(save.best)) sum += payFor(priceOf(name), pct)
   for (const pct of Object.values(save.daily)) sum += payFor(15000, pct)
   return sum
 }
@@ -172,18 +172,34 @@ const freshCanvas = document.createElement('canvas')
 dryCanvas.width = dryCanvas.height = freshCanvas.width = freshCanvas.height = TEX
 let airing = 1 // 0 just out of the vat, 1 fully blue
 
-function repaint(fresh = false) {
-  const levels = dyeLevels(yard.folds, yard.dips, TEX)
-  paintCloth(dryCanvas.getContext('2d'), levels, TEX)
-  if (fresh) {
-    paintCloth(freshCanvas.getContext('2d'), levels, TEX, true)
-    airing = -0.25 // it stays green while it is still under
-    dyeCtx.drawImage(freshCanvas, 0, 0)
-  } else {
-    airing = 1
-    dyeCtx.drawImage(dryCanvas, 0, 0)
-  }
+function repaint() {
+  paintCloth(dryCanvas.getContext('2d'), dyeLevels(yard.folds, yard.dips, TEX), TEX)
+  airing = 1
+  dyeCtx.drawImage(dryCanvas, 0, 0)
   dyeTex.needsUpdate = true
+}
+
+// Working out a dip takes a moment, so it is done a few rows a frame while
+// the cloth is on its way to the vat.
+let dyeJob = null
+function startDye(dips) {
+  return new Promise((done) => {
+    dyeJob = { folds: yard.folds.slice(), dips, levels: new Float32Array(TEX * TEX), row: 0, done }
+  })
+}
+function work() {
+  if (!dyeJob) return
+  const t0 = performance.now()
+  while (dyeJob.row < TEX && performance.now() - t0 < 6) {
+    const to = Math.min(TEX, dyeJob.row + 16)
+    dyeRows(dyeJob.folds, dyeJob.dips, TEX, dyeJob.levels, dyeJob.row, to)
+    dyeJob.row = to
+  }
+  if (dyeJob.row >= TEX) {
+    const job = dyeJob
+    dyeJob = null
+    job.done(job.levels)
+  }
 }
 
 function air(dt) {
@@ -297,31 +313,6 @@ function clothPoint(ev) {
   table.constant = -stackHeight()
   if (!ray.ray.intersectPlane(table, hit)) return null
   return [hit.x / CL + 0.5, hit.z / CL + 0.5]
-}
-
-// The stretch of a line that lies on the packet.
-function chord(poly, p, dir) {
-  let lo = Infinity
-  let hi = -Infinity
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i]
-    const b = poly[(i + 1) % poly.length]
-    const ex = b[0] - a[0]
-    const ey = b[1] - a[1]
-    const den = dir[0] * ey - dir[1] * ex
-    if (Math.abs(den) < 1e-9) continue
-    const t = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / den
-    const s = ((a[0] - p[0]) * dir[1] - (a[1] - p[1]) * dir[0]) / den
-    if (s >= -1e-6 && s <= 1 + 1e-6) {
-      lo = Math.min(lo, t)
-      hi = Math.max(hi, t)
-    }
-  }
-  if (!(hi > lo)) return null
-  return [
-    [p[0] + dir[0] * lo, p[1] + dir[1] * lo],
-    [p[0] + dir[0] * hi, p[1] + dir[1] * hi],
-  ]
 }
 
 function nearSegment(p, a, b) {
@@ -627,12 +618,19 @@ async function dip() {
   const tx = POT.x - (c[0] - 0.5) * CL
   const tz = POT.z - (c[1] - 0.5) * CL
   const g = clothGroup.position
+  const ties = yard.ties.slice()
+  const dyed = startDye([...yard.dips, ties])
   await tween(260, (t) => (g.y = LIFT * t))
   await tween(420, (t) => g.set(tx * t, LIFT, tz * t))
   await tween(300, (t) => (g.y = LIFT - (LIFT - SUNK) * t), (t) => t * t)
   splash()
-  yard.dips.push(yard.ties.slice())
-  repaint(true)
+  const levels = await dyed
+  yard.dips.push(ties)
+  paintCloth(freshCanvas.getContext('2d'), levels, TEX, true)
+  airing = -0.25 // it stays green while it is still under
+  dyeCtx.drawImage(freshCanvas, 0, 0)
+  dyeTex.needsUpdate = true
+  requestAnimationFrame(() => paintCloth(dryCanvas.getContext('2d'), levels, TEX))
   showTies()
   wet = 1
   await tween(240, () => {})
@@ -760,8 +758,8 @@ function showOrder(redraw = true) {
     $('note').textContent = 'Every tool is out. Make what you like, and it goes on the line.'
     $('price').textContent = ''
   } else {
-    $('count').textContent = o.daily ? 'Cloth of the day' : `Order ${yard.index + 1} of ${ORDERS.length}`
-    $('name').textContent = o.daily ? 'Match this cloth' : o.name
+    $('count').textContent = o.daily ? 'Cloth of the day' : o.walkIn ? `Walk-in ${o.walkIn}` : `Order ${yard.index + 1} of ${ORDERS.length}`
+    $('name').textContent = o.daily || o.walkIn ? 'Match this cloth' : o.name
     $('who').textContent = o.customer
     $('note').textContent = o.note
     const best = bestOf(o)
@@ -778,7 +776,7 @@ function showOrder(redraw = true) {
 function setOrder(i) {
   yard.mode = 'orders'
   yard.index = i
-  yard.order = ORDERS[i]
+  yard.order = orderAt(i)
   showOrder()
   fresh()
 }
@@ -817,6 +815,28 @@ function openBook(open) {
     })
     pages.append(b)
   })
+  // once the book is filled, passers-by keep coming
+  if (unlocked(ORDERS.length)) {
+    let i = ORDERS.length
+    while (bestOf(orderAt(i)) >= 60) i++
+    const o = orderAt(i)
+    const b = document.createElement('button')
+    b.className = 'page' + (yard.mode === 'orders' && yard.index >= ORDERS.length ? ' here' : '')
+    const c = document.createElement('canvas')
+    c.width = c.height = 112
+    paintCloth(c.getContext('2d'), wanted(o, 112), 112)
+    const name = document.createElement('span')
+    name.textContent = 'Walk-ins'
+    const done = document.createElement('i')
+    done.textContent = `${i - ORDERS.length} served`
+    b.append(c, name, done)
+    b.addEventListener('click', () => {
+      sound.click()
+      openBook(false)
+      setOrder(i)
+    })
+    pages.append(b)
+  }
   const list = $('takings')
   list.textContent = ''
   platform.takings().then((rows) => {
@@ -869,7 +889,7 @@ function refresh() {
   $('dip').firstChild.textContent = dips.length ? `Dip again (${dips.length})` : 'Dip'
   $('reveal').disabled = busy || revealed || (!folds.length && !dips.length)
   $('again').disabled = busy
-  const more = yard.mode === 'orders' && yard.index + 1 < ORDERS.length && unlocked(yard.index + 1)
+  const more = yard.mode === 'orders' && unlocked(yard.index + 1)
   $('next').style.display = revealed && more ? '' : 'none'
   const glow = teach()
   if (busy) return
@@ -1119,6 +1139,7 @@ function frame(now) {
     }
   }
   if (wet > 0) wet = Math.max(0, wet - dt * 0.22)
+  work()
   air(dt)
   drip(dt)
   coach(now)
@@ -1146,8 +1167,8 @@ function frame(now) {
 
 $('mute').textContent = save.muted ? 'Sound off' : 'Sound on'
 // start at the first order that is not yet filled
-let start = ORDERS.findIndex((o, i) => unlocked(i) && bestOf(o) < 60)
-if (start < 0) start = 0
+let start = 0
+while (bestOf(orderAt(start)) >= 60) start++
 setOrder(start)
 fit()
 requestAnimationFrame(frame)
