@@ -4,16 +4,36 @@ let audio = null
 let master = null
 let muted = false
 let airOn = false
+let tap = null
 
 function ctx() {
   if (!audio) {
     audio = new (window.AudioContext || window.webkitAudioContext)()
     master = audio.createGain()
     master.gain.value = muted ? 0 : 0.9
-    master.connect(audio.destination)
+    // a limiter, so sounds that land together never clip
+    const limit = audio.createDynamicsCompressor()
+    limit.threshold.value = -8
+    limit.knee.value = 6
+    limit.ratio.value = 12
+    limit.attack.value = 0.003
+    limit.release.value = 0.2
+    tap = audio.createAnalyser()
+    tap.fftSize = 2048
+    master.connect(limit).connect(tap).connect(audio.destination)
   }
   if (audio.state === 'suspended') audio.resume()
   return audio
+}
+
+// The loudest sample going out right now, 0 to 1. Used to check the mix.
+export function level() {
+  if (!tap) return 0
+  const d = new Float32Array(tap.fftSize)
+  tap.getFloatTimeDomainData(d)
+  let peak = 0
+  for (const v of d) peak = Math.max(peak, Math.abs(v))
+  return peak
 }
 
 export function setMuted(on) {

@@ -114,7 +114,14 @@ const yard = {
 // ---------- scene ----------
 
 const canvas = $('yard')
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+let renderer
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+} catch (err) {
+  $('title-in').querySelector('p').textContent = 'The yard could not be drawn. This game needs WebGL, which this browser has turned off or does not have.'
+  $('begin').style.display = 'none'
+  throw err
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.shadowMap.enabled = true
 renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -1027,6 +1034,25 @@ $('again').addEventListener('click', fresh)
 $('next').addEventListener('click', () => setOrder(yard.index + 1))
 $('open-book').addEventListener('click', () => openBook(true))
 $('close-book').addEventListener('click', () => openBook(false))
+
+function openHelp(open) {
+  $('help').classList.toggle('open', open)
+  $('wipe').style.display = ''
+  $('wipe-sure').style.display = 'none'
+}
+$('open-help').addEventListener('click', () => openHelp(true))
+$('close-help').addEventListener('click', () => openHelp(false))
+$('wipe').addEventListener('click', () => {
+  $('wipe').style.display = 'none'
+  $('wipe-sure').style.display = 'flex'
+})
+$('wipe-no').addEventListener('click', () => openHelp(true))
+$('wipe-yes').addEventListener('click', () => {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {}
+  location.reload()
+})
 $('book').addEventListener('click', (ev) => ev.target === $('book') && openBook(false))
 $('creases').addEventListener('click', () => {
   creasesOn = !creasesOn
@@ -1045,10 +1071,13 @@ $('save').addEventListener('click', () => {
 
 let hostMuted = false
 let paused = false
+// quiet when the player, the page or a hidden tab says so
+const hush = () => sound.setMuted(save.muted || hostMuted || paused || document.hidden)
+document.addEventListener('visibilitychange', hush)
 function setMute(on) {
   save.muted = on
   keep()
-  sound.setMuted(on || hostMuted || paused)
+  hush()
   $('mute').textContent = on ? 'Sound off' : 'Sound on'
 }
 $('mute').addEventListener('click', () => setMute(!save.muted))
@@ -1058,7 +1087,7 @@ $('begin').addEventListener('click', () => {
   yard.started = true
   document.body.classList.remove('titled')
   $('title').classList.add('gone')
-  sound.setMuted(save.muted || hostMuted || paused)
+  hush()
   sound.air()
   sound.verdict(3)
   tween(1500, (t) => {
@@ -1079,12 +1108,17 @@ window.addEventListener('keydown', (ev) => {
     if (k === 'escape' || k === 'b') openBook(false)
     return
   }
+  if ($('help').classList.contains('open')) {
+    if (k === 'escape' || k === 'h' || k === '?') openHelp(false)
+    return
+  }
   if (k >= '1' && k <= '6') pickTool(TOOLS[k - 1])
   else if (k === 'd') dip()
   else if (k === 'u' || k === 'enter') reveal()
   else if (k === 'z') undo()
   else if (k === 'n') fresh()
   else if (k === 'b') openBook(true)
+  else if (k === 'h' || k === '?') openHelp(true)
   else if (k === 'm') setMute(!save.muted)
   else if (k === 'arrowright' && $('next').style.display !== 'none') setOrder(yard.index + 1)
 })
@@ -1281,11 +1315,11 @@ requestAnimationFrame(frame)
 platform.start({
   onPause: (on) => {
     paused = on
-    sound.setMuted(save.muted || hostMuted || paused)
+    hush()
   },
   onMute: (on) => {
     hostMuted = on
-    sound.setMuted(save.muted || hostMuted || paused)
+    hush()
   },
 }).then(() => feats(true)) // anything earned before the page was reached goes up now
 
@@ -1296,5 +1330,5 @@ if (import.meta.env.DEV) {
     const w = world([u, v], stackHeight()).project(camera)
     return [Math.round(r.left + ((w.x + 1) / 2) * r.width), Math.round(r.top + ((1 - w.y) / 2) * r.height)]
   }
-  Object.assign(window, { yard, dyeCanvas, screenOf, setOrder, setMode })
+  Object.assign(window, { yard, dyeCanvas, screenOf, setOrder, setMode, sound })
 }
