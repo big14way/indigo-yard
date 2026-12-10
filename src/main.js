@@ -1059,14 +1059,23 @@ $('creases').addEventListener('click', () => {
   drawCreases()
   showOrder(false)
 })
-$('save').addEventListener('click', () => {
-  dryCanvas.toBlob((blob) => {
+// The page the game sits in may not let it hand over a file, so the picture
+// goes on the clipboard first, and comes as a file only where that fails.
+$('save').addEventListener('click', async () => {
+  const button = $('save')
+  const blob = await new Promise((done) => dryCanvas.toBlob(done))
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    button.textContent = 'Copied. Paste it anywhere.'
+  } catch {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = 'indigo-yard-cloth.png'
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 2000)
-  })
+    button.textContent = 'Saved as a picture'
+  }
+  setTimeout(() => (button.textContent = 'Copy picture'), 2600)
 })
 
 let hostMuted = false

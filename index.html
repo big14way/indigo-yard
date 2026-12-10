@@ -87,6 +87,7 @@
       #help-in .keys { color: var(--soft); font-size: 13.5px; margin: 8px 0; line-height: 1.9; }
       #help-in .keys span { white-space: nowrap; margin-right: 12px; }
       #help-in .keys kbd { opacity: 0.9; margin: 0 2px 0 0; padding: 2px 5px; border: 1px solid var(--line); border-radius: 4px; }
+      #help-in .credit { font-size: 12.5px; line-height: 1.5; opacity: 0.8; }
       #wipe-row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; }
       #wipe-sure { gap: 8px; align-items: center; flex-wrap: wrap; }
       #wipe-yes { border-color: #e08a6a; color: #ffc4ad; }
@@ -141,7 +142,7 @@
       <p id="note"></p>
       <div id="pay"><span id="price"></span><button id="creases">Show folds</button></div>
       <div id="result"></div>
-      <button id="save">Save picture</button>
+      <button id="save">Copy picture</button>
     </div>
 
     <div id="purse" class="panel">
@@ -199,6 +200,7 @@
         </ol>
         <p class="keys"><span><kbd>1</kbd>–<kbd>6</kbd> tools</span> <span><kbd>D</kbd> dip</span> <span><kbd>U</kbd> unfold</span> <span><kbd>Z</kbd> undo</span> <span><kbd>N</kbd> new cloth</span> <span><kbd>→</kbd> next order</span> <span><kbd>B</kbd> day book</span> <span><kbd>M</kbd> sound</span> <span><kbd>H</kbd> this page</span></p>
         <p class="keys">Stuck on an order? <b>Show folds</b> on the order card draws the fold lines over the cloth.</p>
+        <p class="keys credit">Every picture and sound in the yard is made by the game's own code. Built with three.js (MIT licence) and the OpenGame SDK (Apache 2.0 licence); their notices are in licenses.txt, served with the game.</p>
         <div id="wipe-row">
           <button id="wipe">Start over</button>
           <div id="wipe-sure" style="display: none">
