@@ -366,17 +366,15 @@ canvas.addEventListener('pointerdown', (ev) => {
     drag = { kind: 'fold', p0: p, options }
     return
   }
-  // a click on a resist takes it off; the brush paints over paste instead
+  // a click on a resist takes it off. With the cord or the needle that waits
+  // for the hand to lift, so a line can start where another one ends; the
+  // brush paints over paste instead
   const old = tieAt(p)
-  if (old >= 0 && !(yard.tool === 'paste' && yard.ties[old].type === 'paste')) {
-    yard.ties.splice(old, 1)
-    sound.untie()
-    showTies()
-    refresh()
-    return
-  }
-  if (yard.tool === 'cord') drag = { kind: 'cord', a: snap(p), b: p }
-  else if (yard.tool === 'stitch') drag = { kind: 'stitch', a: snap(p), b: snap(p) }
+  const lines = yard.tool === 'cord' || yard.tool === 'stitch'
+  if (old >= 0 && !lines && !(yard.tool === 'paste' && yard.ties[old].type === 'paste')) return untie(yard.ties[old])
+  const under = old >= 0 ? yard.ties[old] : null
+  if (yard.tool === 'cord') drag = { kind: 'cord', a: snap(p), b: p, under }
+  else if (yard.tool === 'stitch') drag = { kind: 'stitch', a: snap(p), b: snap(p), under }
   else if (yard.tool === 'paste') {
     const tie = { type: 'paste', pts: [topFace(yard.folds, snap(p))], r: 0.025 }
     yard.ties.push(tie)
@@ -453,6 +451,15 @@ function hover(p) {
   ghost.material.color.set(mine ? 0xff9d6e : 0xfff1c9)
 }
 
+function untie(tie) {
+  const i = yard.ties.indexOf(tie)
+  if (i < 0) return
+  yard.ties.splice(i, 1)
+  sound.untie()
+  showTies()
+  refresh()
+}
+
 function showGuide(seg) {
   guide.visible = !!seg
   if (!seg) return
@@ -475,7 +482,7 @@ async function endDrag() {
       sound.tie()
       showTies()
       refresh()
-    }
+    } else if (d.under) untie(d.under)
     return
   }
   if (d.kind === 'stitch') {
@@ -484,7 +491,7 @@ async function endDrag() {
       sound.stitch()
       showTies()
       refresh()
-    }
+    } else if (d.under) untie(d.under)
     return
   }
   const a = yard.active
@@ -893,8 +900,8 @@ function refuse(text) {
 const TOOL_HINT = {
   knot: 'Click the cloth to tie a pebble into it. Click a knot to untie it.',
   bigknot: 'Click the cloth to tie a big knot. Click a knot to untie it.',
-  cord: 'Drag along the cloth to bind a cord right across it.',
-  stitch: 'Drag from point to point to sew a line.',
+  cord: 'Drag along the cloth to bind a cord right across it. Click a cord to take it off.',
+  stitch: 'Drag from point to point to sew a line. Click a line to pull it out.',
   paste: 'Drag to brush starch paste on the face you can see. Undo takes a stroke off.',
 }
 
@@ -1208,4 +1215,12 @@ platform.start({
   },
 })
 
-if (import.meta.env.DEV) Object.assign(window, { yard, dyeCanvas })
+if (import.meta.env.DEV) {
+  // where a point of the packet is on screen, for driving the game from tests
+  const screenOf = (u, v) => {
+    const r = canvas.getBoundingClientRect()
+    const w = world([u, v], stackHeight()).project(camera)
+    return [Math.round(r.left + ((w.x + 1) / 2) * r.width), Math.round(r.top + ((1 - w.y) / 2) * r.height)]
+  }
+  Object.assign(window, { yard, dyeCanvas, screenOf })
+}
