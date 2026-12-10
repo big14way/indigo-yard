@@ -38,4 +38,11 @@ test('one knot on a quarter-folded cloth leaves four light circles', () => {
   assert.ok(at(0.5, 0.5) > 0.9)
   assert.ok(match(lv, lv) > 0.999)
   assert.ok(match(lv, dyeLevels([], [[], [], [], []], size)) < 0.05)
+  const near = { ...knot, q: [0.28, 0.25] }
+  const far = { ...knot, q: [0.4, 0.4] }
+  const small = { ...knot, r: 0.05 }
+  const score = (k) => match(dyeLevels([H, V], [[k], [k], [k], [k]], size), lv)
+  assert.ok(score(near) > 0.95)
+  assert.ok(score(far) < 0.3)
+  assert.ok(score(small) > 0.6 && score(small) < 0.9)
 })

@@ -67,8 +67,8 @@ export function dyeLevels(folds, dips, size) {
 }
 
 const WHITE = [236, 229, 210]
-const MID = [66, 108, 170]
-const DEEP = [17, 27, 71]
+const MID = [70, 114, 178]
+const DEEP = [22, 35, 92]
 
 // Paint the levels onto a canvas as dyed cotton.
 export function paintCloth(ctx, levels, size) {
@@ -94,15 +94,51 @@ export function paintCloth(ctx, levels, size) {
   ctx.putImageData(img, 0, 0)
 }
 
-// How close two cloths are, comparing where each stayed light. 0 to 1.
-export function match(a, b) {
-  let both = 0
-  let either = 0
-  for (let i = 0; i < a.length; i++) {
-    const ra = 1 - a[i]
-    const rb = 1 - b[i]
-    both += Math.min(ra, rb)
-    either += Math.max(ra, rb)
+// Spread every value over its neighbours within r cells (a max filter).
+function spread(a, size, r) {
+  const tmp = new Float32Array(a.length)
+  const out = new Float32Array(a.length)
+  for (let pass = 0; pass < 2; pass++) {
+    const src = pass ? tmp : a
+    const dst = pass ? out : tmp
+    const step = pass ? size : 1
+    const line = pass ? 1 : size
+    for (let j = 0; j < size; j++) {
+      for (let i = 0; i < size; i++) {
+        let most = 0
+        for (let k = Math.max(0, i - r); k <= Math.min(size - 1, i + r); k++) most = Math.max(most, src[j * line + k * step])
+        dst[j * line + i * step] = most
+      }
+    }
   }
-  return either === 0 ? 1 : both / either
+  return out
+}
+
+// How close two cloths are, 0 to 1. It compares where each stayed light, and
+// how light. A mark within about a finger's width of where it should be counts.
+export function match(made, wanted) {
+  const size = Math.round(Math.sqrt(made.length))
+  const a = made.map((v) => 1 - v)
+  const b = wanted.map((v) => 1 - v)
+  const r = Math.max(1, Math.round(size * 0.045))
+  const nearA = spread(a, size, r)
+  const nearB = spread(b, size, r)
+  let sumA = 0
+  let sumB = 0
+  let keptA = 0
+  let keptB = 0
+  for (let i = 0; i < a.length; i++) {
+    sumA += a[i]
+    sumB += b[i]
+    keptA += Math.min(a[i], nearB[i]) // marks made that were asked for
+    keptB += Math.min(b[i], nearA[i]) // marks asked for that were made
+  }
+  if (sumA < 1e-6 && sumB < 1e-6) return 1
+  if (sumA < 1e-6 || sumB < 1e-6) return 0
+  const right = keptA / sumA
+  const found = keptB / sumB
+  if (right + found === 0) return 0
+  // the same marks at the wrong size lose a little
+  const size_ = Math.sqrt(Math.min(sumA, sumB) / Math.max(sumA, sumB))
+  return ((2 * right * found) / (right + found)) * (0.6 + 0.4 * size_)
 }
