@@ -1,14 +1,16 @@
 import * as THREE from 'three'
 import { SQUARE, centroid, clip, foldPoint, inside, neatFolds, side } from './fold.js'
 import { FULL_DIPS, dyeLevels, match, paintCloth } from './dye.js'
+import { buildYard } from './yard.js'
 
 const CL = 1.6 // cloth edge, world units
 const SEG = 96 // cloth mesh squares per side
 const TH = 0.0055 // height of one layer of cotton
 const TEX = 512 // dye texture size
 const MAX_DIPS = 6
-const POT = new THREE.Vector3(2.55, 0, -0.05)
-const LIQUID_Y = 0.78
+const POT = new THREE.Vector3(2.2, 0, -1.3)
+const POT_SCALE = 0.85
+const LIQUID_Y = 0.78 // inside the pot, before scaling
 
 const H = { c: [0.5, 0.5], n: [1, 0] }
 const V = { c: [0.5, 0.5], n: [0, 1] }
@@ -60,145 +62,15 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.shadowMap.enabled = true
 renderer.toneMapping = THREE.ACESFilmicToneMapping
-renderer.toneMappingExposure = 1.08
+renderer.toneMappingExposure = 1.0
 
 const scene = new THREE.Scene()
-scene.background = new THREE.Color(0x2a1c12)
-scene.fog = new THREE.Fog(0x2a1c12, 7, 19)
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60)
-const LOOK = new THREE.Vector3(1.22, 0, 0.12)
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 90)
+const LOOK = new THREE.Vector3(1.0, 0.2, -1.0)
+const PITCH = (39 * Math.PI) / 180
 
-function drawn(size, draw, repeat = 1) {
-  const c = document.createElement('canvas')
-  c.width = c.height = size
-  draw(c.getContext('2d'), size)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.repeat.set(repeat, repeat)
-  t.anisotropy = 8
-  return t
-}
-
-const earth = drawn(
-  512,
-  (g, s) => {
-    g.fillStyle = '#7a5840'
-    g.fillRect(0, 0, s, s)
-    for (let i = 0; i < 5200; i++) {
-      const v = Math.random()
-      g.fillStyle = v < 0.5 ? `rgba(60,34,18,${0.05 + Math.random() * 0.1})` : `rgba(214,160,104,${0.04 + Math.random() * 0.08})`
-      const r = 1 + Math.random() * (v < 0.04 ? 9 : 3)
-      g.beginPath()
-      g.arc(Math.random() * s, Math.random() * s, r, 0, 7)
-      g.fill()
-    }
-  },
-  7,
-)
-const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshStandardMaterial({ map: earth, roughness: 1 }))
-groundMesh.rotation.x = -Math.PI / 2
-groundMesh.position.y = -0.06
-groundMesh.receiveShadow = true
-scene.add(groundMesh)
-
-const weave = drawn(
-  256,
-  (g, s) => {
-    g.fillStyle = '#c29a5c'
-    g.fillRect(0, 0, s, s)
-    const step = s / 16
-    for (let j = 0; j < 16; j++) {
-      for (let i = 0; i < 16; i++) {
-        const over = (i + j) % 2 === 0
-        g.fillStyle = over ? `rgba(240,208,150,${0.28 + Math.random() * 0.2})` : `rgba(92,60,24,${0.22 + Math.random() * 0.18})`
-        g.fillRect(i * step + 1, j * step + 1, step - 2, step - 2)
-      }
-    }
-  },
-  5,
-)
-const mat = new THREE.Mesh(new THREE.BoxGeometry(CL + 0.5, 0.05, CL + 0.5), new THREE.MeshStandardMaterial({ map: weave, roughness: 0.95 }))
-mat.position.y = -0.032
-mat.receiveShadow = true
-mat.castShadow = true
-scene.add(mat)
-
-// the dye pot
-const pot = new THREE.Group()
-pot.position.copy(POT)
-const profile = [
-  [0.9, 0],
-  [1.26, 0.1],
-  [1.45, 0.4],
-  [1.43, 0.64],
-  [1.31, 0.82],
-  [1.38, 0.9],
-  [1.33, 0.93],
-].map(([r, y]) => new THREE.Vector2(r, y))
-const clay = new THREE.Mesh(
-  new THREE.LatheGeometry(profile, 72),
-  new THREE.MeshStandardMaterial({ color: 0x8e4a2a, roughness: 0.88, side: THREE.DoubleSide }),
-)
-clay.castShadow = true
-clay.receiveShadow = true
-pot.add(clay)
-const liquid = new THREE.Mesh(
-  new THREE.CircleGeometry(1.34, 72),
-  new THREE.MeshStandardMaterial({ color: 0x1a2a78, roughness: 0.2, metalness: 0 }),
-)
-liquid.rotation.x = -Math.PI / 2
-liquid.position.y = LIQUID_Y
-pot.add(liquid)
-// the "flower": the coppery-blue foam that sits on a live indigo vat
-const flower = drawn(512, (g, s) => {
-  g.clearRect(0, 0, s, s)
-  for (let i = 0; i < 900; i++) {
-    const a = Math.random() * Math.PI * 2
-    const d = (0.55 + 0.45 * Math.sqrt(Math.random())) * (s / 2 - 6) * (Math.random() < 0.18 ? Math.random() : 1)
-    const x = s / 2 + Math.cos(a) * d
-    const y = s / 2 + Math.sin(a) * d
-    const r = 1.5 + Math.random() * 5
-    g.strokeStyle = Math.random() < 0.3 ? 'rgba(196,140,110,0.5)' : 'rgba(128,156,236,0.55)'
-    g.fillStyle = 'rgba(70,96,190,0.25)'
-    g.lineWidth = 1
-    g.beginPath()
-    g.arc(x, y, r, 0, 7)
-    g.fill()
-    g.stroke()
-  }
-})
-const froth = new THREE.Mesh(
-  new THREE.CircleGeometry(1.34, 72),
-  new THREE.MeshBasicMaterial({ map: flower, transparent: true, opacity: 0.9, depthWrite: false }),
-)
-froth.rotation.x = -Math.PI / 2
-froth.position.y = LIQUID_Y + 0.004
-pot.add(froth)
-const ripples = [0, 1, 2].map(() => {
-  const m = new THREE.Mesh(
-    new THREE.RingGeometry(0.96, 1, 64),
-    new THREE.MeshBasicMaterial({ color: 0x6d8be0, transparent: true, opacity: 0 }),
-  )
-  m.rotation.x = -Math.PI / 2
-  m.position.y = LIQUID_Y + 0.008
-  pot.add(m)
-  return m
-})
-scene.add(pot)
-
-scene.add(new THREE.HemisphereLight(0xcfdcff, 0x7a4a26, 0.85))
-const sun = new THREE.DirectionalLight(0xffdfb0, 2.5)
-sun.position.set(-3.5, 6.5, 2.8)
-sun.castShadow = true
-sun.shadow.mapSize.set(2048, 2048)
-sun.shadow.camera.left = -3
-sun.shadow.camera.right = 6
-sun.shadow.camera.top = 4
-sun.shadow.camera.bottom = -4
-sun.shadow.bias = -0.0006
-sun.shadow.radius = 5
-scene.add(sun)
+const yardScene = buildYard(scene, { clothSize: CL, potAt: POT, potScale: POT_SCALE, liquidY: LIQUID_Y })
+const { ripples } = yardScene
 
 // ---------- cloth ----------
 
@@ -563,6 +435,8 @@ async function openFold() {
 }
 
 let wet = 0
+const LIFT = 1.25 // carried above the rim
+const SUNK = LIQUID_Y * POT_SCALE - 0.55 // under the surface
 
 async function dip() {
   if (yard.busy || yard.revealed || yard.dips.length >= MAX_DIPS) return
@@ -573,18 +447,18 @@ async function dip() {
   const tz = POT.z - (c[1] - 0.5) * CL
   const g = clothGroup.position
   ghost.visible = false
-  await tween(260, (t) => (g.y = 1.45 * t))
-  await tween(420, (t) => g.set(tx * t, 1.45, tz * t))
-  await tween(300, (t) => (g.y = 1.45 - 1.3 * t), (t) => t * t)
+  await tween(260, (t) => (g.y = LIFT * t))
+  await tween(420, (t) => g.set(tx * t, LIFT, tz * t))
+  await tween(300, (t) => (g.y = LIFT - (LIFT - SUNK) * t), (t) => t * t)
   splash()
   yard.dips.push(yard.ties.map((t) => ({ ...t })))
   repaint()
   showTies()
   wet = 1
   await tween(240, () => {})
-  await tween(340, (t) => (g.y = 0.15 + 1.3 * t))
-  await tween(420, (t) => g.set(tx * (1 - t), 1.45, tz * (1 - t)))
-  await tween(260, (t) => (g.y = 1.45 * (1 - t)))
+  await tween(340, (t) => (g.y = SUNK + (LIFT - SUNK) * t))
+  await tween(420, (t) => g.set(tx * (1 - t), LIFT, tz * (1 - t)))
+  await tween(260, (t) => (g.y = LIFT * (1 - t)))
   g.set(0, 0, 0)
   yard.busy = false
   refresh()
@@ -619,6 +493,7 @@ async function reveal() {
   const line = pct >= 90 ? 'She is delighted. Full price.' : pct >= 60 ? 'Close. She takes it for less.' : 'Not what she ordered.'
   $('result').innerHTML = `${pct}% match<small>${line}</small>`
   $('result').style.display = 'block'
+  if (pct >= 60) yardScene.hang(dyeCanvas)
   refresh()
 }
 
@@ -727,17 +602,37 @@ $('reveal').addEventListener('click', reveal)
 $('again').addEventListener('click', fresh)
 $('next').addEventListener('click', () => setOrder(yard.order + 1))
 
+// Everything the player works with: the mat and the vat.
+const WORK = []
+for (const x of [-1.08, 1.08]) for (const z of [-1.08, 1.08]) WORK.push(new THREE.Vector3(x, 0, z))
+for (let a = 0; a < 8; a++) {
+  const x = POT.x + Math.cos((a * Math.PI) / 4) * 1.48 * POT_SCALE
+  const z = POT.z + Math.sin((a * Math.PI) / 4) * 1.48 * POT_SCALE
+  WORK.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, 0.95 * POT_SCALE, z))
+}
+
 function fit() {
   const w = window.innerWidth
   const h = window.innerHeight
   renderer.setSize(w, h, false)
   camera.aspect = w / h
-  const half = Math.tan((camera.fov * Math.PI) / 360)
-  // keep the cloth and the pot in view whatever the window's shape
-  const dist = Math.max(2.95 / (half * camera.aspect), 2.05 / half)
-  camera.position.set(LOOK.x, dist * 0.82, LOOK.z + dist * 0.57)
-  camera.lookAt(LOOK)
   camera.updateProjectionMatrix()
+  // pull the camera back until the mat and the vat sit clear of the interface
+  const floor = -1 + (2 * 150) / h
+  const v = new THREE.Vector3()
+  for (let dist = 5; dist < 30; dist += 0.15) {
+    camera.position.set(LOOK.x, LOOK.y + dist * Math.sin(PITCH), LOOK.z + dist * Math.cos(PITCH))
+    camera.lookAt(LOOK)
+    camera.updateMatrixWorld()
+    const clear = WORK.every((p) => {
+      v.copy(p).project(camera)
+      const px = ((v.x + 1) / 2) * w
+      const py = ((1 - v.y) / 2) * h
+      const underCard = px < 262 && py < 400
+      return Math.abs(v.x) < 0.95 && v.y > floor && v.y < 0.9 && !underCard
+    })
+    if (clear) break
+  }
 }
 window.addEventListener('resize', fit)
 
@@ -757,10 +652,33 @@ function frame(now) {
   if (wet > 0) wet = Math.max(0, wet - dt * 0.22)
   clothMat.color.setScalar(1 - 0.24 * wet)
   clothMat.roughness = 0.93 - 0.45 * wet
-  froth.rotation.z = now * 0.00006
+  yardScene.update(now)
   if (dirty) layout()
   renderer.render(scene, camera)
   requestAnimationFrame(frame)
+}
+
+// cloths already on the line when the day starts
+{
+  const Q = { c: [0.25, 0.5], n: [1, 0] }
+  const E = { c: [0.125, 0.5], n: [1, 0] }
+  const R = { c: [0.5, 0.25], n: [0, 1] }
+  const dot = { type: 'knot', q: [0.125, 0.125], r: 0.05 }
+  const halo = { type: 'knot', q: [0.125, 0.125], r: 0.1 }
+  const bandA = { type: 'cord', a: [0, 0.16], b: [1, 0.16], w: 0.02 }
+  const bandB = { type: 'cord', a: [0, 0.36], b: [1, 0.36], w: 0.03 }
+  const bead = { type: 'knot', q: [0.0625, 0.27], r: 0.035 }
+  const early = [
+    [4, [H, V, Q, R], [[halo], [halo], [dot], [dot]]],
+    [5, [H, Q, E, V], [[bandA, bandB, bead], [bandA, bandB, bead], [bandB], [bandB]]],
+    [6, ORDERS[2].folds, ORDERS[2].dips],
+  ]
+  const c = document.createElement('canvas')
+  c.width = c.height = 256
+  for (const [slot, folds, dips] of early) {
+    paintCloth(c.getContext('2d'), dyeLevels(folds, dips, 256), 256)
+    yardScene.hang(c, slot)
+  }
 }
 
 fit()
