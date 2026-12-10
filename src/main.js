@@ -122,7 +122,6 @@ try {
   $('begin').style.display = 'none'
   throw err
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 renderer.shadowMap.enabled = true
 renderer.toneMapping = THREE.ACESFilmicToneMapping
 renderer.toneMappingExposure = 1.0
@@ -1240,9 +1239,33 @@ function place() {
   aim(workDist * (1.32 - 0.32 * k) * (1 - 0.3 * f), PITCH - (1 - k) * 0.16 + 0.1 * f, eye.copy(LOOK).lerp(MAT_LOOK, f))
 }
 
+// The yard is drawn at the screen's own sharpness up to a budget of pixels, so
+// a very large window does not cost four times a normal one, and at a lower
+// sharpness still on a machine that turns out to draw it slowly.
+const PIXELS = 9e6
+let thrift = 1
+const pace = { frames: 0, ms: 0, slow: 0 }
+function sharpness(w, h) {
+  const most = Math.min(window.devicePixelRatio, 2, Math.sqrt(PIXELS / (w * h)))
+  return Math.max(Math.min(0.75, most), most * thrift)
+}
+function watchPace(ms) {
+  if (dyeJob || ms > 250) return // the vat's sums or a sleeping tab, not the drawing
+  pace.frames++
+  pace.ms += ms
+  if (pace.frames < 90) return
+  pace.slow = pace.ms / pace.frames > 24 ? pace.slow + 1 : 0
+  pace.frames = pace.ms = 0
+  if (pace.slow < 2 || thrift < 0.45) return
+  pace.slow = 0
+  thrift *= 0.8
+  renderer.setPixelRatio(sharpness(window.innerWidth, window.innerHeight))
+}
+
 function fit() {
   const w = window.innerWidth
   const h = window.innerHeight
+  renderer.setPixelRatio(sharpness(w, h))
   renderer.setSize(w, h, false)
   camera.aspect = w / h
   camera.updateProjectionMatrix()
@@ -1268,8 +1291,10 @@ window.addEventListener('resize', fit)
 let last = performance.now()
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000)
+  const ms = now - last
   last = now
   if (paused) return requestAnimationFrame(frame)
+  watchPace(ms)
   for (let i = tweens.length - 1; i >= 0; i--) {
     const w = tweens[i]
     const t = Math.min(1, Math.max(0, (now - w.t0) / w.ms))
@@ -1339,5 +1364,5 @@ if (import.meta.env.DEV) {
     const w = world([u, v], stackHeight()).project(camera)
     return [Math.round(r.left + ((w.x + 1) / 2) * r.width), Math.round(r.top + ((1 - w.y) / 2) * r.height)]
   }
-  Object.assign(window, { yard, dyeCanvas, screenOf, setOrder, setMode, sound })
+  Object.assign(window, { yard, dyeCanvas, screenOf, setOrder, setMode, sound, watchPace })
 }
