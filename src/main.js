@@ -26,7 +26,7 @@ const starText = (n) => '★'.repeat(n) + '☆'.repeat(3 - n)
 // ---------- what the player has earned, kept in the browser ----------
 
 const KEY = 'indigo-yard-1'
-const save = { best: {}, daily: {}, muted: false }
+const save = { best: {}, daily: {}, muted: false, line: [] }
 try {
   Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {})
 } catch {}
@@ -34,6 +34,22 @@ function keep() {
   try {
     localStorage.setItem(KEY, JSON.stringify(save))
   } catch {}
+}
+
+// The player's cloths stay on the line between visits, as small pictures.
+function hangOut() {
+  if (!Array.isArray(save.line)) save.line = []
+  // the first place none of the player's cloths has; when the line is full of them, the oldest comes down
+  let slot = 0
+  while (slot < yardScene.slots && save.line.some((c) => c.slot === slot)) slot++
+  if (slot >= yardScene.slots) slot = save.line[0].slot
+  yardScene.hang(dryCanvas, slot)
+  const small = document.createElement('canvas')
+  small.width = small.height = 160
+  small.getContext('2d').drawImage(dryCanvas, 0, 0, 160, 160)
+  save.line = save.line.filter((c) => c.slot !== slot)
+  save.line.push({ slot, picture: small.toDataURL('image/jpeg', 0.85) })
+  keep()
 }
 const bestOf = (order) => (order.daily ? save.daily[order.daily] : save.best[order.name]) || 0
 const unlocked = (i) => i === 0 || bestOf(orderAt(i - 1)) >= 60
@@ -711,7 +727,7 @@ async function reveal() {
   if (!order) {
     box.innerHTML = '<span class="pct">On the line</span><small>Your own cloth, drying with the rest.</small>'
     $('save').style.display = 'block'
-    yardScene.hang(dryCanvas)
+    hangOut()
     sound.verdict(2)
   } else {
     const verdict = judge(made, wanted(order, 64))
@@ -734,7 +750,7 @@ async function reveal() {
       tip.textContent = why
       box.append(tip)
     }
-    if (stars) yardScene.hang(dryCanvas)
+    if (stars) hangOut()
     sound.verdict(stars)
   }
   showOrder(false)
@@ -1197,6 +1213,13 @@ function frame(now) {
     paintCloth(c.getContext('2d'), dyeLevels(o.folds, o.dips, 256), 256)
     yardScene.hang(c, slot)
   })
+  // then the player's own, where they were left
+  for (const kept of Array.isArray(save.line) ? save.line : []) {
+    if (!(kept.slot >= 0 && kept.slot < yardScene.slots) || typeof kept.picture !== 'string' || !kept.picture.startsWith('data:image/')) continue
+    const img = new Image()
+    img.onload = () => yardScene.hang(img, kept.slot)
+    img.src = kept.picture
+  }
 }
 
 $('mute').textContent = save.muted ? 'Sound off' : 'Sound on'
