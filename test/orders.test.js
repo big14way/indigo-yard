@@ -57,6 +57,15 @@ test('every order can be made in full with the tools in the yard', () => {
   }
 })
 
+test('a knot a little out of place pays in part, one well out does not pay', () => {
+  const moons = ORDERS[0]
+  const want = dyeLevels(moons.folds, moons.dips, 64)
+  const out = (steps) => matchAnyWay(dyeLevels(moons.folds, moons.dips.map((d) => d.map((t) => ({ ...t, q: [t.q[0] + steps / 32, t.q[1]] }))), 64), want)
+  assert.ok(out(1) >= 0.9, `one step: ${out(1)}`)
+  assert.ok(out(2) >= 0.75 && out(2) < 0.9, `two steps: ${out(2)}`)
+  assert.ok(out(3) < 0.6, `three steps: ${out(3)}`)
+})
+
 test('the wrong cloth never earns two stars', () => {
   const cloths = ORDERS.map((o) => dyeLevels(o.folds, o.dips, 64))
   for (let i = 0; i < cloths.length; i++) {

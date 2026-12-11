@@ -141,6 +141,19 @@ function spread(a, size, r) {
   return out
 }
 
+// The same, over a reach that need not be a whole number of cells: the two
+// whole reaches either side of it, mixed.
+const REACH = 0.04 // of the cloth's width
+function near(a, size) {
+  const reach = Math.max(1, size * REACH)
+  const low = Math.floor(reach)
+  const part = reach - low
+  const short = spread(a, size, low)
+  if (part < 1e-6) return short
+  const long = spread(a, size, low + 1)
+  return short.map((v, i) => v + (long[i] - v) * part)
+}
+
 // How much of the cloth sits at each shade short of the deepest blue.
 function shades(levels) {
   const share = new Float32Array(FULL_DIPS)
@@ -167,9 +180,8 @@ export function compare(made, wanted) {
   wanted = wanted.map((v) => v / (deepB || 1))
   const a = made.map((v) => 1 - v)
   const b = wanted.map((v) => 1 - v)
-  const r = Math.max(1, Math.round(size * 0.035))
-  const nearA = spread(a, size, r)
-  const nearB = spread(b, size, r)
+  const nearA = near(a, size)
+  const nearB = near(b, size)
   let sumA = 0
   let sumB = 0
   let keptA = 0

@@ -27,9 +27,9 @@ Done, and how it was checked:
 
 | What | Where it ran | Check |
 | --- | --- | --- |
-| All thirteen orders, the cloth of the day and walk-in customers can be made at full price with the tools in the yard | Local build in a desktop browser | Each one played through the game's own pointer and key handlers by a script, scoring 99 to 100% |
-| Folding, dye, scoring, order and achievement rules | Node | `npm test`, 14 tests |
-| The five window sizes the jam loads (1024×640, 1366×768, 1920×1080, 2560×1440, 3440×1440) | Local build | Every panel stays inside the window and an order plays to 100% at each size |
+| All thirteen orders, the cloth of the day and walk-in customers can be made at full price with the tools in the yard | Local build in a desktop browser | Each one played through the game's own pointer and key handlers by a script, scoring 99 to 100%. The script is a local check and is not in this repository; `npm test` covers the same recipes against the dye model. |
+| Folding, dye, scoring, order and achievement rules | Node | `npm test`, 15 tests |
+| The five window sizes the jam loads (1024×640, 1366×768, 1920×1080, 2560×1440, 3440×1440) | Local build | Every panel stays inside the window and an order plays to 100% at each size (checked by hand on a local page that is not in this repository) |
 | Loading, pause, mute and the leaderboard on OpenGame | opengame.io | The published game passed OpenGame's automatic checks and playtest |
 
 Not done: there is no gamepad or touch play, no music (only generated sound effects and yard ambience), one dye colour, and no dyer shown in the yard. A picture of your cloth is copied to the clipboard; it is not saved as a file on OpenGame, because the page a game runs in there does not allow downloads.
